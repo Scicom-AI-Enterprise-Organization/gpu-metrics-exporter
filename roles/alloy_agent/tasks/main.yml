@@ -132,7 +132,9 @@
     mode: '0640'
     validate: "{{ alloy_install_dir }}/alloy fmt %s"
   become: true
-  notify: Restart alloy
+  notify:
+    - Restart alloy
+    - Restart alloy container
 
 # ============================================================================
 # Systemd-based service management (for VMs and bare metal)

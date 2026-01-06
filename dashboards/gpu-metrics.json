@@ -161,7 +161,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "count(nvidia_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
+          "expr": "count(nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "GPUs",
           "refId": "A"
         }
@@ -219,7 +219,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "count(count by (instance) (nvidia_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}))",
+          "expr": "count(count by (instance) (nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}))",
           "legendFormat": "Nodes",
           "refId": "A"
         }
@@ -287,7 +287,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "avg(nvidia_gpu_duty_cycle{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
+          "expr": "avg(nvidia_smi_utilization_gpu_ratio{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "Avg Utilization",
           "refId": "A"
         }
@@ -353,7 +353,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "avg(nvidia_gpu_temperature_celsius{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
+          "expr": "avg(nvidia_smi_temperature_gpu{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "Avg Temp",
           "refId": "A"
         }
@@ -415,7 +415,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "max(nvidia_gpu_temperature_celsius{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
+          "expr": "max(nvidia_smi_temperature_gpu{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "Max Temp",
           "refId": "A"
         }
@@ -473,7 +473,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(nvidia_gpu_power_usage_milliwatts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}) / 1000",
+          "expr": "sum(nvidia_smi_power_draw_watts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "Total Power",
           "refId": "A"
         }
@@ -576,7 +576,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_duty_cycle{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_utilization_gpu_ratio{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}} ({{gpu_name}})",
           "refId": "A"
         }
@@ -645,7 +645,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_duty_cycle{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_utilization_gpu_ratio{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -746,7 +746,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_memory_used_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_memory_used_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}} Used",
           "refId": "A"
         }
@@ -815,7 +815,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "100 * nvidia_gpu_memory_used_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / nvidia_gpu_memory_total_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "100 * nvidia_smi_memory_used_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / nvidia_smi_memory_total_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -924,7 +924,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_temperature_celsius{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_temperature_gpu{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -993,7 +993,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_temperature_celsius{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_temperature_gpu{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -1094,7 +1094,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_power_usage_milliwatts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / 1000",
+          "expr": "nvidia_smi_power_draw_watts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -1182,7 +1182,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (instance) (nvidia_gpu_power_usage_milliwatts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}) / 1000",
+          "expr": "sum by (instance) (nvidia_smi_power_draw_watts{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
           "legendFormat": "{{instance}}",
           "refId": "A"
         }
@@ -1285,7 +1285,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_fanspeed_percent{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_fan_speed_ratio{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -1386,7 +1386,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_clock_graphics_hz{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_clocks_current_graphics_clock_hz{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -1474,7 +1474,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_clock_memory_hz{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_clocks_current_memory_clock_hz{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}} - GPU {{index}}",
           "refId": "A"
         }
@@ -1569,7 +1569,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nvidia_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
+          "expr": "nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1673,7 +1673,7 @@
           "type": "prometheus",
           "uid": "${DS_PROMETHEUS}"
         },
-        "definition": "label_values(nvidia_gpu_info, datacenter)",
+        "definition": "label_values(nvidia_smi_gpu_info, datacenter)",
         "hide": 0,
         "includeAll": true,
         "label": "Datacenter",
@@ -1681,7 +1681,7 @@
         "name": "datacenter",
         "options": [],
         "query": {
-          "query": "label_values(nvidia_gpu_info, datacenter)",
+          "query": "label_values(nvidia_smi_gpu_info, datacenter)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -1696,7 +1696,7 @@
           "type": "prometheus",
           "uid": "${DS_PROMETHEUS}"
         },
-        "definition": "label_values(nvidia_gpu_info{datacenter=~\"$datacenter\"}, cluster)",
+        "definition": "label_values(nvidia_smi_gpu_info{datacenter=~\"$datacenter\"}, cluster)",
         "hide": 0,
         "includeAll": true,
         "label": "Cluster",
@@ -1704,7 +1704,7 @@
         "name": "cluster",
         "options": [],
         "query": {
-          "query": "label_values(nvidia_gpu_info{datacenter=~\"$datacenter\"}, cluster)",
+          "query": "label_values(nvidia_smi_gpu_info{datacenter=~\"$datacenter\"}, cluster)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -1719,7 +1719,7 @@
           "type": "prometheus",
           "uid": "${DS_PROMETHEUS}"
         },
-        "definition": "label_values(nvidia_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\"}, instance)",
+        "definition": "label_values(nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\"}, instance)",
         "hide": 0,
         "includeAll": true,
         "label": "Instance",
@@ -1727,7 +1727,7 @@
         "name": "instance",
         "options": [],
         "query": {
-          "query": "label_values(nvidia_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\"}, instance)",
+          "query": "label_values(nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\"}, instance)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,

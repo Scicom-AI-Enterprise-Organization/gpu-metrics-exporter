@@ -46,10 +46,14 @@
     url: "{{ nvidia_gpu_exporter_download_url }}"
     dest: "/tmp/nvidia_gpu_exporter_{{ nvidia_gpu_exporter_version }}.tar.gz"
     mode: '0644'
+    timeout: 60
   when: >
     not exporter_binary.stat.exists or
     (installed_version.stdout is defined and nvidia_gpu_exporter_version not in installed_version.stdout)
   register: download_result
+  retries: 3
+  delay: 3
+  until: download_result is succeeded
 
 - name: Create temporary extraction directory
   ansible.builtin.tempfile:

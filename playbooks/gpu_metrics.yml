@@ -17,6 +17,8 @@
   hosts: gpu_nodes
   gather_facts: true
   become: true
+  vars_files:
+    - "{{ playbook_dir }}/../group_vars/gpu_nodes.yml"
 
   pre_tasks:
     - name: Display target information
