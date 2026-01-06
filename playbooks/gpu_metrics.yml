@@ -12,6 +12,15 @@
 #
 # Check mode (dry run):
 #   ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --check
+#
+# GPU Class Auto-Detection:
+#   The playbook automatically detects GPU class based on GPU model:
+#   - Consumer: GeForce, RTX 20/30/40/50, GTX, Titan
+#   - Datacenter: A100, A40, H100, H200, V100, Tesla, L40, etc.
+#
+#   To override auto-detection, set gpu_class_override in inventory:
+#     gpu_class_override: consumer   # Force consumer mode
+#     gpu_class_override: datacenter # Force datacenter mode
 
 - name: Deploy GPU metrics collection stack
   hosts: gpu_nodes
@@ -32,20 +41,48 @@
       ansible.builtin.ping:
 
   roles:
-    # 1. Verify NVIDIA driver is installed and working
+    # 1. Verify NVIDIA driver and auto-detect GPU class
     - role: nvidia_driver_check
       tags:
         - check
         - nvidia
 
-    # 2. Install and configure nvidia_gpu_exporter
-    - role: nvidia_gpu_exporter
+  tasks:
+    # Set exporter endpoint variables based on detected gpu_class
+    - name: Set generic exporter endpoint variables
+      ansible.builtin.set_fact:
+        gpu_metrics_bind_address: "{{ dcgm_exporter_bind_address if gpu_class == 'datacenter' else nvidia_gpu_exporter_bind_address }}"
+        gpu_metrics_port: "{{ dcgm_exporter_port if gpu_class == 'datacenter' else nvidia_gpu_exporter_port }}"
+
+    - name: Display GPU class selection
+      ansible.builtin.debug:
+        msg: |
+          GPU Class: {{ gpu_class }}
+          Exporter: {{ 'dcgm-exporter (container)' if gpu_class == 'datacenter' else 'nvidia_gpu_exporter (binary)' }}
+          Endpoint: {{ gpu_metrics_bind_address }}:{{ gpu_metrics_port }}
+
+    # 2a. Install nvidia_gpu_exporter for consumer GPUs
+    - name: Include nvidia_gpu_exporter role (consumer GPUs)
+      ansible.builtin.include_role:
+        name: nvidia_gpu_exporter
+      when: gpu_class == 'consumer'
       tags:
         - exporter
         - nvidia
 
-    # 3. Install and configure Grafana Alloy agent
-    - role: alloy_agent
+    # 2b. Install dcgm_exporter for datacenter GPUs
+    - name: Include dcgm_exporter role (datacenter GPUs)
+      ansible.builtin.include_role:
+        name: dcgm_exporter
+      when: gpu_class == 'datacenter'
+      tags:
+        - exporter
+        - dcgm
+
+    # 3. Install Grafana Alloy agent
+    - name: Include alloy_agent role
+      ansible.builtin.include_role:
+        name: alloy_agent
       tags:
         - alloy
         - agent
@@ -53,10 +90,13 @@
   post_tasks:
     - name: Verify metrics are being exported
       ansible.builtin.uri:
-        url: "http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics"
+        url: "http://{{ gpu_metrics_bind_address }}:{{ gpu_metrics_port }}/metrics"
         return_content: true
       register: final_metrics_check
-      failed_when: "'nvidia_gpu' not in final_metrics_check.content"
+      failed_when: >
+        (gpu_class == 'consumer' and 'nvidia_smi' not in final_metrics_check.content)
+        or
+        (gpu_class == 'datacenter' and 'DCGM_FI_DEV' not in final_metrics_check.content)
 
     - name: Display completion message
       ansible.builtin.debug:
@@ -65,18 +105,21 @@
           GPU Metrics Stack Deployed Successfully!
           ==========================================
           Host: {{ inventory_hostname }}
-          GPU Exporter: http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics
-          Alloy Config: {{ alloy_config_dir }}/config.alloy
+          GPU Model: {{ gpu_info.model }}
+          GPU Count: {{ gpu_info.count }}
+          GPU Class: {{ gpu_class }} ({{ 'dcgm-exporter' if gpu_class == 'datacenter' else 'nvidia_gpu_exporter' }})
+          GPU Exporter: http://{{ gpu_metrics_bind_address }}:{{ gpu_metrics_port }}/metrics
+          Alloy Config: /etc/alloy/config.alloy
           Remote Write: {{ alloy_remote_write_url }}
 
           Labels applied:
             - instance: {{ ansible_hostname }}
             - datacenter: {{ datacenter | default('default') }}
             - cluster: {{ cluster_name | default('default') }}
+            - gpu_class: {{ gpu_class }}
 
-          {% if enable_xid_log_collection %}
-          XID Error Logs: Enabled (forwarding to {{ loki_remote_write_url }})
-          {% else %}
-          XID Error Logs: Disabled
-          {% endif %}
+          XID Error Logs: {{ 'Enabled' if (enable_xid_log_collection | default(false)) and (use_systemd | default(false)) else 'Disabled (requires systemd)' }}
+
+          Dashboard to use:
+            {{ 'dashboards/gpu-metrics-dcgm.json' if gpu_class == 'datacenter' else 'dashboards/gpu-metrics-nvidia-smi.json' }}
           ==========================================

@@ -1,0 +1,6 @@
+---
+# DCGM exporter handlers
+
+- name: Restart dcgm exporter
+  ansible.builtin.shell: "{{ dcgm_exporter_service_dir }}/dcgm_exporter.sh restart"
+  become: true

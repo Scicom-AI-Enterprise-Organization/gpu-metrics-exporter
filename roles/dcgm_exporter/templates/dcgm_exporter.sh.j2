@@ -1,0 +1,92 @@
+#!/bin/bash
+# Managed by Ansible - DCGM exporter container service script
+# GPU Class: datacenter
+
+set -e
+
+RUNTIME="{{ dcgm_exporter_container_runtime }}"
+IMAGE="{{ dcgm_exporter_image }}"
+NAME="{{ dcgm_exporter_container_name }}"
+PORT="{{ dcgm_exporter_port }}"
+BIND="{{ dcgm_exporter_bind_address }}"
+LOG_FILE="{{ dcgm_exporter_log_file }}"
+
+is_running() {
+    $RUNTIME ps --format '{{"{{"}}.Names{{"}}"}}' 2>/dev/null | grep -wq "$NAME"
+}
+
+start() {
+    if is_running; then
+        echo "DCGM exporter already running"
+        return 0
+    fi
+
+    # Remove stale container if present
+    $RUNTIME rm -f "$NAME" >/dev/null 2>&1 || true
+
+    echo "Starting DCGM exporter container..."
+
+    # Run DCGM exporter container with GPU access
+    # Note: DCGM exporter listens on port 9400 inside the container
+    $RUNTIME run -d \
+        --name "$NAME" \
+        --gpus all \
+        --cap-add SYS_ADMIN \
+        --restart unless-stopped \
+        -p "${BIND}:${PORT}:9400" \
+        "$IMAGE" 2>&1 | tee -a "$LOG_FILE"
+
+    # Wait a moment for container to start
+    sleep 3
+
+    if is_running; then
+        echo "Started DCGM exporter container successfully"
+        echo "Metrics available at http://${BIND}:${PORT}/metrics"
+        return 0
+    else
+        echo "Failed to start DCGM exporter container"
+        echo "Check logs: $RUNTIME logs $NAME"
+        $RUNTIME logs "$NAME" 2>&1 | tail -20
+        return 1
+    fi
+}
+
+stop() {
+    echo "Stopping DCGM exporter container..."
+    $RUNTIME stop "$NAME" >/dev/null 2>&1 || true
+    $RUNTIME rm -f "$NAME" >/dev/null 2>&1 || true
+    echo "Stopped DCGM exporter container"
+}
+
+restart() {
+    stop
+    sleep 2
+    start
+}
+
+status() {
+    if is_running; then
+        echo "DCGM exporter is running"
+        $RUNTIME ps --filter "name=$NAME" --format "table {{"{{"}}.Names{{"}}"}}\t{{"{{"}}.Status{{"}}"}}\t{{"{{"}}.Ports{{"}}"}}"
+        return 0
+    else
+        echo "DCGM exporter is not running"
+        return 1
+    fi
+}
+
+logs() {
+    $RUNTIME logs -f "$NAME"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) restart ;;
+    status) status ;;
+    logs) logs ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status|logs}"
+        exit 1
+        ;;
+esac
