@@ -1,0 +1,46 @@
+---
+# Verify NVIDIA driver is installed and functional
+
+- name: Check if nvidia-smi is available
+  ansible.builtin.command: which nvidia-smi
+  register: nvidia_smi_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Fail if nvidia-smi is not found
+  ansible.builtin.fail:
+    msg: |
+      nvidia-smi not found on {{ inventory_hostname }}.
+      Please ensure NVIDIA drivers are installed before running this playbook.
+      Install instructions: https://docs.nvidia.com/datacenter/tesla/tesla-installation-notes/
+  when: nvidia_smi_check.rc != 0
+
+- name: Verify nvidia-smi can query GPUs
+  ansible.builtin.command: nvidia-smi --query-gpu=name,uuid --format=csv,noheader
+  register: gpu_list
+  changed_when: false
+  check_mode: false
+
+- name: Display detected GPUs
+  ansible.builtin.debug:
+    msg: "Detected GPUs on {{ inventory_hostname }}: {{ gpu_list.stdout_lines }}"
+
+- name: Set GPU count fact
+  ansible.builtin.set_fact:
+    gpu_count: "{{ gpu_list.stdout_lines | length }}"
+
+- name: Fail if no GPUs detected
+  ansible.builtin.fail:
+    msg: "No GPUs detected on {{ inventory_hostname }}. Check NVIDIA driver installation."
+  when: gpu_count | int == 0
+
+- name: Get NVIDIA driver version
+  ansible.builtin.command: nvidia-smi --query-gpu=driver_version --format=csv,noheader
+  register: driver_version
+  changed_when: false
+  check_mode: false
+
+- name: Display driver version
+  ansible.builtin.debug:
+    msg: "NVIDIA driver version: {{ driver_version.stdout_lines[0] }}"

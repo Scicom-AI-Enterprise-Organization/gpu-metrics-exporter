@@ -1,0 +1,222 @@
+---
+# Install and configure Grafana Alloy agent
+
+- name: Check if systemd is available
+  ansible.builtin.stat:
+    path: /run/systemd/system
+  register: systemd_check
+  check_mode: false
+
+- name: Set service manager fact
+  ansible.builtin.set_fact:
+    use_systemd: "{{ systemd_check.stat.exists | default(false) }}"
+
+- name: Create alloy group
+  ansible.builtin.group:
+    name: "{{ alloy_group }}"
+    system: true
+    state: present
+  become: true
+
+- name: Create alloy user
+  ansible.builtin.user:
+    name: "{{ alloy_user }}"
+    group: "{{ alloy_group }}"
+    groups: "{{ 'systemd-journal' if use_systemd else omit }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ alloy_data_dir }}"
+    create_home: false
+  become: true
+
+- name: Create Alloy directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ alloy_user }}"
+    group: "{{ alloy_group }}"
+    mode: '0755'
+  loop:
+    - "{{ alloy_config_dir }}"
+    - "{{ alloy_data_dir }}"
+  become: true
+
+- name: Check if Alloy is already installed
+  ansible.builtin.stat:
+    path: "{{ alloy_install_dir }}/alloy"
+  register: alloy_binary
+
+- name: Get installed Alloy version
+  ansible.builtin.command: "{{ alloy_install_dir }}/alloy --version"
+  register: installed_alloy_version
+  changed_when: false
+  failed_when: false
+  when: alloy_binary.stat.exists
+
+- name: Check if unzip is installed
+  ansible.builtin.command: which unzip
+  register: unzip_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install unzip package (for extracting Alloy)
+  ansible.builtin.shell: |
+    apt-get update && apt-get install -y unzip
+  become: true
+  when: unzip_check.rc != 0
+  check_mode: false
+
+- name: Download Alloy
+  ansible.builtin.get_url:
+    url: "{{ alloy_download_url }}"
+    dest: "/tmp/alloy-{{ alloy_version }}.zip"
+    mode: '0644'
+  when: >
+    not alloy_binary.stat.exists or
+    (installed_alloy_version.stdout is defined and alloy_version not in installed_alloy_version.stdout)
+  register: alloy_download
+
+- name: Create temporary extraction directory
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: alloy
+  register: alloy_temp_dir
+  when: alloy_download.changed
+
+- name: Extract Alloy
+  ansible.builtin.unarchive:
+    src: "/tmp/alloy-{{ alloy_version }}.zip"
+    dest: "{{ alloy_temp_dir.path }}"
+    remote_src: true
+  when: alloy_download.changed and alloy_temp_dir.path is defined
+  become: true
+
+- name: Find Alloy binary in extracted files
+  ansible.builtin.find:
+    paths: "{{ alloy_temp_dir.path }}"
+    patterns: "alloy*"
+    file_type: file
+    recurse: true
+  register: alloy_binary_find
+  when: alloy_download.changed and alloy_temp_dir.path is defined
+
+- name: Install Alloy binary
+  ansible.builtin.copy:
+    src: "{{ alloy_binary_find.files[0].path }}"
+    dest: "{{ alloy_install_dir }}/alloy"
+    mode: '0755'
+    owner: root
+    group: root
+    remote_src: true
+  when: alloy_download.changed and alloy_temp_dir.path is defined and alloy_binary_find.files | length > 0
+  become: true
+  notify: Restart alloy
+
+- name: Clean up temporary files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/tmp/alloy-{{ alloy_version }}.zip"
+    - "{{ alloy_temp_dir.path | default('/tmp/nonexistent') }}"
+  when: alloy_download.changed and not ansible_check_mode
+  become: true
+
+- name: Deploy Alloy configuration
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ alloy_config_dir }}/config.alloy"
+    owner: "{{ alloy_user }}"
+    group: "{{ alloy_group }}"
+    mode: '0640'
+    validate: "{{ alloy_install_dir }}/alloy fmt %s"
+  become: true
+  notify: Restart alloy
+
+# ============================================================================
+# Systemd-based service management (for VMs and bare metal)
+# ============================================================================
+
+- name: Deploy systemd service file
+  ansible.builtin.template:
+    src: alloy.service.j2
+    dest: /etc/systemd/system/alloy.service
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Restart alloy
+  when: use_systemd
+
+- name: Enable and start Alloy service (systemd)
+  ansible.builtin.systemd:
+    name: alloy
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
+  when: use_systemd
+
+# ============================================================================
+# Container-based service management (for Docker/Podman environments)
+# ============================================================================
+
+- name: Create service scripts directory
+  ansible.builtin.file:
+    path: /opt/services
+    state: directory
+    mode: '0755'
+  become: true
+  when: not use_systemd
+
+- name: Deploy container service script for Alloy
+  ansible.builtin.template:
+    src: alloy_container.sh.j2
+    dest: /opt/services/alloy.sh
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  when: not use_systemd
+  notify: Restart alloy container
+
+- name: Check if Alloy is responding (container mode)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:12345/-/ready"
+    status_code: 200
+  register: alloy_check
+  failed_when: false
+  when: not use_systemd
+
+- name: Start Alloy (container mode)
+  ansible.builtin.shell: |
+    pkill -x alloy 2>/dev/null || true
+    sleep 1
+    nohup {{ alloy_install_dir }}/alloy run \
+      --storage.path={{ alloy_data_dir }} \
+      {{ alloy_config_dir }}/config.alloy \
+      > /var/log/alloy.log 2>&1 &
+    sleep 3
+  become: true
+  when: not use_systemd and (alloy_check.status | default(-1)) != 200
+
+# ============================================================================
+# Verification (both modes)
+# ============================================================================
+
+- name: Wait for Alloy to be ready
+  ansible.builtin.wait_for:
+    port: 12345
+    host: 127.0.0.1
+    delay: 2
+    timeout: 30
+  ignore_errors: true
+
+- name: Display Alloy status
+  ansible.builtin.debug:
+    msg: |
+      Alloy is running on {{ inventory_hostname }}.
+      Service mode: {{ 'systemd' if use_systemd else 'container (nohup)' }}
+      Scraping GPU metrics from localhost:{{ nvidia_gpu_exporter_port }}.
+      Remote writing to {{ alloy_remote_write_url }}.

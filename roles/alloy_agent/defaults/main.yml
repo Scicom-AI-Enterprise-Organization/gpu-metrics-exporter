@@ -1,0 +1,42 @@
+---
+# Grafana Alloy agent defaults
+
+# Version of Alloy to install
+# Releases: https://github.com/grafana/alloy/releases
+alloy_version: "1.4.2"
+
+# Architecture (amd64, arm64)
+alloy_arch: "amd64"
+
+# Installation paths
+alloy_install_dir: "/usr/local/bin"
+alloy_config_dir: "/etc/alloy"
+alloy_data_dir: "/var/lib/alloy"
+
+# User and group
+alloy_user: "alloy"
+alloy_group: "alloy"
+
+# Remote write configuration
+alloy_remote_write_url: "https://alloy.example.com/api/v1/push"
+loki_remote_write_url: "https://loki.example.com/loki/api/v1/push"
+
+# Authentication (override these in group_vars or vault)
+alloy_username: ""
+alloy_password: ""
+
+# GPU exporter settings
+nvidia_gpu_exporter_bind_address: "127.0.0.1"
+nvidia_gpu_exporter_port: 9400
+gpu_scrape_interval: "15s"
+
+# Logging settings
+enable_xid_log_collection: true
+
+# Labeling defaults (override per-host in inventory)
+datacenter: "default"
+cluster_name: "default"
+
+# Download URL template
+alloy_download_url: >-
+  https://github.com/grafana/alloy/releases/download/v{{ alloy_version }}/alloy-linux-{{ alloy_arch }}.zip

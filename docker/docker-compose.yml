@@ -1,0 +1,127 @@
+# =============================================================================
+# Local LGTM Stack for GPU Metrics Testing
+# =============================================================================
+# Components:
+#   - Grafana: Visualization (port 3000)
+#   - Mimir: Metrics storage (Prometheus-compatible)
+#   - Loki: Log aggregation
+#   - Alloy: Central collector
+#   - GPU Simulator: Generates fake GPU metrics for testing
+#
+# Usage:
+#   cd docker && docker compose up -d
+#   Open http://localhost:3000 (admin/admin)
+# =============================================================================
+
+services:
+  # ===========================================================================
+  # Grafana - Visualization
+  # ===========================================================================
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - mimir
+      - loki
+    networks:
+      - lgtm
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Mimir - Metrics Storage (Prometheus-compatible)
+  # ===========================================================================
+  mimir:
+    image: grafana/mimir:2.12.0
+    container_name: mimir
+    command:
+      - --config.file=/etc/mimir/mimir.yml
+    ports:
+      - "9009:9009"
+    volumes:
+      - ./mimir/mimir.yml:/etc/mimir/mimir.yml:ro
+      - mimir-data:/data
+    networks:
+      - lgtm
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Loki - Log Aggregation
+  # ===========================================================================
+  loki:
+    image: grafana/loki:3.0.0
+    container_name: loki
+    command:
+      - --config.file=/etc/loki/loki.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks:
+      - lgtm
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Alloy - Central Collector
+  # ===========================================================================
+  alloy:
+    image: grafana/alloy:v1.4.2
+    container_name: alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      - "12345:12345"   # Alloy UI
+      - "3101:3101"     # Loki push endpoint for logs
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - mimir
+      - loki
+    networks:
+      - lgtm
+    restart: unless-stopped
+
+  # ===========================================================================
+  # GPU Metrics Simulator (for testing without real GPUs)
+  # ===========================================================================
+  gpu-simulator:
+    image: python:3.11-slim
+    container_name: gpu-simulator
+    working_dir: /app
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: >
+      bash -c "pip install --quiet requests && python -u simulator.py"
+    volumes:
+      - ./simulator.py:/app/simulator.py:ro
+    networks:
+      - lgtm
+    depends_on:
+      - alloy
+    restart: unless-stopped
+
+networks:
+  lgtm:
+    driver: bridge
+
+volumes:
+  grafana-data:
+  mimir-data:
+  loki-data:
+  alloy-data:

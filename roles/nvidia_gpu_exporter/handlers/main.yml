@@ -1,0 +1,21 @@
+---
+# nvidia_gpu_exporter handlers
+
+- name: Restart nvidia_gpu_exporter
+  ansible.builtin.systemd:
+    name: nvidia_gpu_exporter
+    state: restarted
+    daemon_reload: true
+  become: true
+  when: use_systemd | default(true)
+
+- name: Restart nvidia_gpu_exporter container
+  ansible.builtin.shell: |
+    pkill -x nvidia_gpu_exporter 2>/dev/null || true
+    sleep 1
+    nohup {{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
+      --web.listen-address="{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}" \
+      > /var/log/nvidia_gpu_exporter.log 2>&1 &
+    sleep 2
+  become: true
+  when: not (use_systemd | default(true))

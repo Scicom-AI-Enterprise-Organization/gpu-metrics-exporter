@@ -1,0 +1,80 @@
+---
+# Main playbook for GPU metrics collection
+#
+# Usage:
+#   ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml
+#
+# With vault-encrypted credentials:
+#   ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --ask-vault-pass
+#
+# Limit to specific hosts:
+#   ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --limit training_cluster
+#
+# Check mode (dry run):
+#   ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --check
+
+- name: Deploy GPU metrics collection stack
+  hosts: gpu_nodes
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Display target information
+      ansible.builtin.debug:
+        msg: |
+          Deploying GPU metrics stack to: {{ inventory_hostname }}
+          Datacenter: {{ datacenter | default('default') }}
+          Cluster: {{ cluster_name | default('default') }}
+
+    - name: Verify connectivity
+      ansible.builtin.ping:
+
+  roles:
+    # 1. Verify NVIDIA driver is installed and working
+    - role: nvidia_driver_check
+      tags:
+        - check
+        - nvidia
+
+    # 2. Install and configure nvidia_gpu_exporter
+    - role: nvidia_gpu_exporter
+      tags:
+        - exporter
+        - nvidia
+
+    # 3. Install and configure Grafana Alloy agent
+    - role: alloy_agent
+      tags:
+        - alloy
+        - agent
+
+  post_tasks:
+    - name: Verify metrics are being exported
+      ansible.builtin.uri:
+        url: "http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics"
+        return_content: true
+      register: final_metrics_check
+      failed_when: "'nvidia_gpu' not in final_metrics_check.content"
+
+    - name: Display completion message
+      ansible.builtin.debug:
+        msg: |
+          ==========================================
+          GPU Metrics Stack Deployed Successfully!
+          ==========================================
+          Host: {{ inventory_hostname }}
+          GPU Exporter: http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics
+          Alloy Config: {{ alloy_config_dir }}/config.alloy
+          Remote Write: {{ alloy_remote_write_url }}
+
+          Labels applied:
+            - instance: {{ ansible_hostname }}
+            - datacenter: {{ datacenter | default('default') }}
+            - cluster: {{ cluster_name | default('default') }}
+
+          {% if enable_xid_log_collection %}
+          XID Error Logs: Enabled (forwarding to {{ loki_remote_write_url }})
+          {% else %}
+          XID Error Logs: Disabled
+          {% endif %}
+          ==========================================

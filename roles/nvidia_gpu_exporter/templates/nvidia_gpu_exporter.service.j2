@@ -1,0 +1,29 @@
+[Unit]
+Description=NVIDIA GPU Exporter for Prometheus
+Documentation=https://github.com/utkuozdemir/nvidia_gpu_exporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ nvidia_gpu_exporter_user }}
+Group={{ nvidia_gpu_exporter_group }}
+
+ExecStart={{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
+    --web.listen-address={{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}
+
+# Restart on failure
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+# nvidia-smi needs access to NVIDIA device files
+SupplementaryGroups=video
+
+[Install]
+WantedBy=multi-user.target

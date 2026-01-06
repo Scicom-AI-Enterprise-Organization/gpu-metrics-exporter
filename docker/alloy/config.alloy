@@ -1,0 +1,67 @@
+// =============================================================================
+// Central Alloy Collector Configuration
+// =============================================================================
+// This Alloy instance acts as the central collector that:
+//   - Scrapes metrics from the GPU simulator (for local testing)
+//   - Receives logs via Loki push on port 3101
+//   - Forwards everything to Mimir and Loki backends
+// =============================================================================
+
+// =============================================================================
+// Metrics: Scrape the GPU simulator
+// =============================================================================
+
+prometheus.scrape "gpu_simulator" {
+  targets = [{"__address__" = "gpu-simulator:8000"}]
+  forward_to = [prometheus.relabel.fix_instance.receiver]
+  scrape_interval = "15s"
+  job_name = "nvidia_gpu"
+  honor_labels = true
+}
+
+// Fix the instance label to use the GPU node hostname instead of scrape target
+prometheus.relabel "fix_instance" {
+  forward_to = [prometheus.remote_write.mimir.receiver]
+
+  // Use the instance label from the metric (GPU node hostname)
+  // instead of the scrape target address
+  rule {
+    source_labels = ["instance"]
+    target_label  = "instance"
+  }
+}
+
+// Forward metrics to Mimir
+prometheus.remote_write "mimir" {
+  endpoint {
+    url = "http://mimir:9009/api/v1/push"
+  }
+}
+
+// =============================================================================
+// Logs: Receive Loki push from GPU simulator / real nodes
+// =============================================================================
+
+loki.source.api "gpu_logs" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3101
+  }
+  forward_to = [loki.write.loki_backend.receiver]
+}
+
+// Forward logs to Loki
+loki.write "loki_backend" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// =============================================================================
+// Logging
+// =============================================================================
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}

@@ -1,0 +1,29 @@
+---
+# Grafana Alloy handlers
+
+- name: Restart alloy
+  ansible.builtin.systemd:
+    name: alloy
+    state: restarted
+    daemon_reload: true
+  become: true
+  when: use_systemd | default(true)
+
+- name: Reload alloy config
+  ansible.builtin.systemd:
+    name: alloy
+    state: reloaded
+  become: true
+  when: use_systemd | default(true)
+
+- name: Restart alloy container
+  ansible.builtin.shell: |
+    pkill -x alloy 2>/dev/null || true
+    sleep 1
+    nohup {{ alloy_install_dir }}/alloy run \
+      --storage.path={{ alloy_data_dir }} \
+      {{ alloy_config_dir }}/config.alloy \
+      > /var/log/alloy.log 2>&1 &
+    sleep 3
+  become: true
+  when: not (use_systemd | default(true))

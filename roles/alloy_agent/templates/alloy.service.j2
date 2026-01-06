@@ -1,0 +1,33 @@
+[Unit]
+Description=Grafana Alloy
+Documentation=https://grafana.com/docs/alloy/latest/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ alloy_user }}
+Group={{ alloy_group }}
+
+ExecStart={{ alloy_install_dir }}/alloy run \
+    --storage.path={{ alloy_data_dir }} \
+    {{ alloy_config_dir }}/config.alloy
+
+ExecReload=/bin/kill -HUP $MAINPID
+
+# Restart on failure
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ alloy_data_dir }}
+
+# Allow reading journal for XID error collection
+SupplementaryGroups=systemd-journal
+
+[Install]
+WantedBy=multi-user.target
