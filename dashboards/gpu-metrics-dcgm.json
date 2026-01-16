@@ -874,7 +874,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "label_replace(DCGM_FI_DEV_FB_USED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / DCGM_FI_DEV_FB_TOTAL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * 100, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "expr": "label_replace(DCGM_FI_DEV_FB_USED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / (DCGM_FI_DEV_FB_USED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} + DCGM_FI_DEV_FB_FREE{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}) * 100, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
           "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
