@@ -1,0 +1,64 @@
+---
+# DCGM Exporter - Container-based installation (Docker)
+
+- name: Check if NVIDIA Container Toolkit is configured
+  ansible.builtin.shell: |
+    docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi -L 2>/dev/null || echo "NVIDIA_TOOLKIT_NOT_CONFIGURED"
+  register: nvidia_toolkit_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Warn if NVIDIA Container Toolkit may not be configured
+  ansible.builtin.debug:
+    msg: |
+      WARNING: NVIDIA Container Toolkit may not be properly configured.
+      If DCGM exporter fails to start, ensure nvidia-container-toolkit is installed.
+  when: "'NVIDIA_TOOLKIT_NOT_CONFIGURED' in nvidia_toolkit_check.stdout"
+
+- name: Pull DCGM exporter image
+  ansible.builtin.shell: |
+    docker pull {{ dcgm_exporter_image }} 2>&1
+  register: dcgm_image_pull
+  changed_when: "'Pull complete' in dcgm_image_pull.stdout or 'Downloaded newer' in dcgm_image_pull.stdout"
+  check_mode: false
+
+- name: Create service scripts directory
+  ansible.builtin.file:
+    path: "{{ gpu_exporter_service_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Deploy DCGM exporter container service script
+  ansible.builtin.template:
+    src: dcgm_exporter.sh.j2
+    dest: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh"
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  notify: Restart gpu exporter container
+
+- name: Check if DCGM exporter is responding
+  ansible.builtin.uri:
+    url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
+    status_code: 200
+  register: dcgm_check
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Start DCGM exporter container
+  ansible.builtin.shell: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh start"
+  become: true
+  register: dcgm_start
+  changed_when: "'Started' in dcgm_start.stdout"
+  when: not ansible_check_mode and (dcgm_check.status | default(-1)) != 200
+
+- name: Display DCGM exporter status (container mode)
+  ansible.builtin.debug:
+    msg: |
+      DCGM exporter deployed (container mode):
+        Container: {{ dcgm_exporter_container_name }}
+        Image: {{ dcgm_exporter_image }}
+        Endpoint: http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics

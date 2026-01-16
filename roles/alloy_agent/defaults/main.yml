@@ -25,11 +25,9 @@ loki_remote_write_url: "https://loki.example.com/loki/api/v1/push"
 alloy_username: ""
 alloy_password: ""
 
-# GPU exporter settings
-nvidia_gpu_exporter_bind_address: "127.0.0.1"
-nvidia_gpu_exporter_port: 9400
-gpu_metrics_bind_address: "{{ nvidia_gpu_exporter_bind_address }}"
-gpu_metrics_port: "{{ nvidia_gpu_exporter_port }}"
+# GPU exporter settings (unified for all modes)
+gpu_exporter_bind_address: "127.0.0.1"
+gpu_exporter_port: 9400
 gpu_scrape_interval: "15s"
 
 # Logging settings

@@ -1,0 +1,160 @@
+#!/bin/bash
+# Managed by Ansible - dcgm-exporter native service script
+
+set -e
+
+BINARY="{{ dcgm_exporter_install_dir }}/dcgm-exporter"
+PORT="{{ gpu_exporter_port }}"
+BIND="{{ gpu_exporter_bind_address }}"
+LOG_FILE="{{ dcgm_exporter_log_file }}"
+PID_FILE="/var/run/dcgm-exporter.pid"
+
+is_running() {
+    if [ -f "$PID_FILE" ]; then
+        local pid=$(cat "$PID_FILE")
+        if kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    pgrep -x dcgm-exporter >/dev/null 2>&1
+}
+
+ensure_hostengine() {
+    echo "Stopping any existing DCGM processes..."
+    pkill -x dcgm-exporter 2>/dev/null || true
+    pkill -x nv-hostengine 2>/dev/null || true
+    sleep 3
+
+    rm -f /var/run/nvidia-dcgm.sock 2>/dev/null || true
+
+    echo "Starting DCGM host engine as root..."
+    nv-hostengine -n 2>&1 &
+    sleep 5
+
+    if ! pgrep -x nv-hostengine >/dev/null 2>&1; then
+        echo "ERROR: Failed to start nv-hostengine"
+        return 1
+    fi
+
+    if ! dcgmi discovery -l >/dev/null 2>&1; then
+        echo "ERROR: nv-hostengine started but DCGM cannot discover GPUs"
+        return 1
+    fi
+
+    echo "nv-hostengine started successfully"
+    return 0
+}
+
+start() {
+    if is_running; then
+        echo "dcgm-exporter already running"
+        return 0
+    fi
+
+    if ! ensure_hostengine; then
+        echo "WARNING: nv-hostengine may not be fully initialized, attempting direct start..."
+    fi
+
+    echo "Starting dcgm-exporter..."
+
+    nohup "$BINARY" \
+        --address "${BIND}:${PORT}" \
+        -r "localhost:5555" \
+        >> "$LOG_FILE" 2>&1 &
+
+    local pid=$!
+    echo "$pid" > "$PID_FILE"
+
+    sleep 5
+
+    if is_running; then
+        echo "Started dcgm-exporter successfully (PID: $pid)"
+        echo "Metrics available at http://${BIND}:${PORT}/metrics"
+        return 0
+    fi
+
+    echo "First attempt failed, trying embedded mode..."
+    pkill -x nv-hostengine 2>/dev/null || true
+    sleep 2
+
+    nohup "$BINARY" \
+        --address "${BIND}:${PORT}" \
+        --no-hostname \
+        >> "$LOG_FILE" 2>&1 &
+
+    pid=$!
+    echo "$pid" > "$PID_FILE"
+
+    sleep 5
+
+    if is_running; then
+        echo "Started dcgm-exporter in embedded mode (PID: $pid)"
+        echo "Metrics available at http://${BIND}:${PORT}/metrics"
+        return 0
+    else
+        echo "Failed to start dcgm-exporter"
+        echo "Check logs: tail -50 $LOG_FILE"
+        tail -20 "$LOG_FILE" 2>/dev/null || true
+        return 1
+    fi
+}
+
+stop() {
+    echo "Stopping dcgm-exporter..."
+
+    if [ -f "$PID_FILE" ]; then
+        local pid=$(cat "$PID_FILE")
+        if kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            sleep 2
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+        rm -f "$PID_FILE"
+    fi
+
+    pkill -x dcgm-exporter 2>/dev/null || true
+
+    echo "Stopped dcgm-exporter"
+}
+
+restart() {
+    stop
+    sleep 2
+    start
+}
+
+status() {
+    if is_running; then
+        echo "dcgm-exporter is running"
+        if [ -f "$PID_FILE" ]; then
+            echo "PID: $(cat $PID_FILE)"
+        fi
+        echo "Endpoint: http://${BIND}:${PORT}/metrics"
+
+        if pgrep -x nv-hostengine >/dev/null 2>&1; then
+            echo "nv-hostengine: running"
+        else
+            echo "nv-hostengine: NOT running (metrics may be stale)"
+        fi
+        return 0
+    else
+        echo "dcgm-exporter is not running"
+        return 1
+    fi
+}
+
+logs() {
+    tail -f "$LOG_FILE"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) restart ;;
+    status) status ;;
+    logs) logs ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status|logs}"
+        exit 1
+        ;;
+esac

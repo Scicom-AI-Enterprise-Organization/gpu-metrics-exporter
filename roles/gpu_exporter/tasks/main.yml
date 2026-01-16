@@ -1,0 +1,127 @@
+---
+# GPU Exporter - Main task file
+# Decision tree:
+#   1. Docker available → dcgm-exporter (container)
+#   2. No Docker + bare metal (systemd-detect-virt = none) → dcgm-exporter (native)
+#   3. No Docker + container host → nvidia_gpu_exporter (binary)
+
+# =============================================================================
+# Detection: Docker availability
+# =============================================================================
+
+- name: Check if Docker is available
+  ansible.builtin.command: which docker
+  register: docker_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check if Docker daemon is running
+  ansible.builtin.command: docker info
+  register: docker_running
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: docker_check.rc == 0
+
+# =============================================================================
+# Detection: Virtualization type (only if no Docker)
+# =============================================================================
+
+- name: Detect virtualization type
+  ansible.builtin.command: systemd-detect-virt
+  register: virt_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: docker_check.rc != 0 or docker_running.rc | default(1) != 0
+
+# =============================================================================
+# Set exporter mode based on detection results
+# =============================================================================
+
+- name: Set exporter mode fact
+  ansible.builtin.set_fact:
+    exporter_mode: >-
+      {%- if docker_check.rc == 0 and docker_running.rc | default(1) == 0 -%}
+      container
+      {%- elif virt_check.stdout | default('none') == 'none' -%}
+      native
+      {%- else -%}
+      nvidia_smi
+      {%- endif -%}
+
+- name: Display exporter mode selection
+  ansible.builtin.debug:
+    msg: |
+      GPU Exporter Selection:
+        Docker available: {{ 'yes' if docker_check.rc == 0 and docker_running.rc | default(1) == 0 else 'no' }}
+        Virtualization type: {{ virt_check.stdout | default('N/A (Docker available)') }}
+        Selected mode: {{ exporter_mode }}
+        Exporter: {{ 'dcgm-exporter (container)' if exporter_mode == 'container' else ('dcgm-exporter (native)' if exporter_mode == 'native' else 'nvidia_gpu_exporter') }}
+
+# =============================================================================
+# Set common exporter endpoint variables
+# =============================================================================
+
+- name: Set exporter endpoint variables
+  ansible.builtin.set_fact:
+    gpu_exporter_bind_address: "{{ gpu_exporter_bind_address | default('127.0.0.1') }}"
+    gpu_exporter_port: "{{ gpu_exporter_port | default(9400) }}"
+
+# =============================================================================
+# Dispatch to appropriate installation method
+# =============================================================================
+
+- name: Include container-based DCGM exporter tasks
+  ansible.builtin.include_tasks: dcgm_container.yml
+  when: exporter_mode == 'container'
+
+- name: Include native DCGM exporter tasks
+  ansible.builtin.include_tasks: dcgm_native.yml
+  when: exporter_mode == 'native'
+
+- name: Include nvidia_gpu_exporter tasks
+  ansible.builtin.include_tasks: nvidia_smi.yml
+  when: exporter_mode == 'nvidia_smi'
+
+# =============================================================================
+# Verification
+# =============================================================================
+
+- name: Wait for GPU exporter to be ready
+  ansible.builtin.wait_for:
+    host: "{{ gpu_exporter_bind_address }}"
+    port: "{{ gpu_exporter_port }}"
+    delay: 2
+    timeout: 60
+  when: not ansible_check_mode
+
+- name: Verify GPU metrics are being exported
+  ansible.builtin.uri:
+    url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
+    return_content: true
+    status_code: 200
+  register: metrics_check
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Set effective exporter type fact
+  ansible.builtin.set_fact:
+    effective_exporter: >-
+      {%- if metrics_check.content is defined and 'DCGM_FI_DEV' in metrics_check.content -%}
+      dcgm-exporter
+      {%- elif metrics_check.content is defined and 'nvidia_smi' in metrics_check.content -%}
+      nvidia_gpu_exporter
+      {%- else -%}
+      unknown
+      {%- endif -%}
+  when: not ansible_check_mode
+
+- name: Display GPU exporter status
+  ansible.builtin.debug:
+    msg: |
+      GPU Exporter deployed successfully:
+        Mode: {{ exporter_mode }}
+        Effective exporter: {{ effective_exporter | default('check mode') }}
+        Endpoint: http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics

@@ -220,5 +220,5 @@
     msg: |
       Alloy is running on {{ inventory_hostname }}.
       Service mode: {{ 'systemd' if use_systemd else 'container (nohup)' }}
-      Scraping GPU metrics from {{ gpu_metrics_bind_address }}:{{ gpu_metrics_port }}.
+      Scraping GPU metrics from {{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}.
       Remote writing to {{ alloy_remote_write_url }}.

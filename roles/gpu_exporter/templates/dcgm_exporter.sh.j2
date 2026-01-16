@@ -1,14 +1,13 @@
 #!/bin/bash
 # Managed by Ansible - DCGM exporter container service script
-# GPU Class: datacenter
 
 set -e
 
-RUNTIME="{{ dcgm_exporter_container_runtime }}"
+RUNTIME="docker"
 IMAGE="{{ dcgm_exporter_image }}"
 NAME="{{ dcgm_exporter_container_name }}"
-PORT="{{ dcgm_exporter_port }}"
-BIND="{{ dcgm_exporter_bind_address }}"
+PORT="{{ gpu_exporter_port }}"
+BIND="{{ gpu_exporter_bind_address }}"
 LOG_FILE="{{ dcgm_exporter_log_file }}"
 
 is_running() {

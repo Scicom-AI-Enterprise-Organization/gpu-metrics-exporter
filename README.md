@@ -7,14 +7,46 @@ Ansible playbook for deploying NVIDIA GPU metrics collection across bare-metal/V
 ```
 GPU Node                           Central Collector
 ┌────────────────────────────┐     ┌──────────────────┐
-│ nvidia_gpu_exporter :9400  │     │                  │
-│         ↓                  │     │   Alloy/Mimir    │
-│   Grafana Alloy Agent      │────▶│   Loki           │
-│   - Scrapes metrics        │     │   Grafana        │
-│   - Captures XID logs      │     │                  │
-│   - Remote writes          │     └──────────────────┘
+│ GPU Exporter :9400         │     │                  │
+│  (dcgm or nvidia-smi)      │     │   Alloy/Mimir    │
+│         ↓                  │     │   Loki           │
+│   Grafana Alloy Agent      │────▶│   Grafana        │
+│   - Scrapes metrics        │     │                  │
+│   - Captures XID logs      │     └──────────────────┘
+│   - Remote writes          │
 └────────────────────────────┘
 ```
+
+## Exporter Selection
+
+The playbook automatically selects the best GPU exporter based on the environment:
+
+```
+┌─────────────────────────────┐
+│   Is Docker installed?      │
+└─────────────┬───────────────┘
+              │
+       ┌──────┴──────┐
+       │ YES         │ NO
+       ▼             ▼
+┌──────────────┐  ┌─────────────────────────┐
+│ dcgm-exporter│  │ systemd-detect-virt     │
+│ (container)  │  │ = "none"?               │
+└──────────────┘  └───────────┬─────────────┘
+                        ┌─────┴─────┐
+                        │ YES       │ NO
+                        ▼           ▼
+                 ┌──────────────┐  ┌──────────────────┐
+                 │ dcgm-exporter│  │ nvidia_gpu_exporter│
+                 │ (native)     │  │ (binary)           │
+                 └──────────────┘  └──────────────────┘
+```
+
+| Mode | Condition | Exporter | Best For |
+|------|-----------|----------|----------|
+| `container` | Docker available | dcgm-exporter (Docker) | Most environments |
+| `native` | No Docker + bare metal | dcgm-exporter (native) | Air-gapped systems |
+| `nvidia_smi` | No Docker + container host | nvidia_gpu_exporter | LXC/Docker hosts |
 
 ## Quick Start
 
@@ -66,18 +98,35 @@ ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --limit traini
 | Role | Description |
 |------|-------------|
 | `nvidia_driver_check` | Verifies nvidia-smi is available and GPUs are detected |
-| `nvidia_gpu_exporter` | Installs nvidia_gpu_exporter for Prometheus metrics |
+| `gpu_exporter` | Auto-selects and installs the appropriate GPU exporter |
 | `alloy_agent` | Installs Grafana Alloy for remote write and log collection |
 
 ## Metrics Collected
 
-GPU metrics from `nvidia_gpu_exporter`:
-- `nvidia_gpu_utilization` - GPU utilization %
-- `nvidia_gpu_memory_used_bytes` - GPU memory usage
-- `nvidia_gpu_temperature_celsius` - GPU temperature
-- `nvidia_gpu_power_usage_watts` - Power consumption
-- `nvidia_gpu_fan_speed_percent` - Fan speed (consumer GPUs)
-- And more...
+### DCGM Exporter (container/native modes)
+
+DCGM provides detailed datacenter-grade metrics:
+- `DCGM_FI_DEV_GPU_UTIL` - GPU utilization %
+- `DCGM_FI_DEV_FB_USED` - Framebuffer memory used (bytes)
+- `DCGM_FI_DEV_FB_FREE` - Framebuffer memory free (bytes)
+- `DCGM_FI_DEV_GPU_TEMP` - GPU temperature (°C)
+- `DCGM_FI_DEV_POWER_USAGE` - Power consumption (W)
+- `DCGM_FI_DEV_SM_CLOCK` - SM clock frequency
+- `DCGM_FI_DEV_MEM_CLOCK` - Memory clock frequency
+- `DCGM_FI_DEV_PCIE_TX_THROUGHPUT` - PCIe TX throughput
+- `DCGM_FI_DEV_PCIE_RX_THROUGHPUT` - PCIe RX throughput
+
+### nvidia_gpu_exporter (nvidia_smi mode)
+
+Uses nvidia-smi for metrics collection:
+- `nvidia_smi_gpu_utilization_percentage` - GPU utilization %
+- `nvidia_smi_memory_used_bytes` - GPU memory usage
+- `nvidia_smi_memory_total_bytes` - Total GPU memory
+- `nvidia_smi_temperature_celsius` - GPU temperature
+- `nvidia_smi_power_draw_watts` - Power consumption
+- `nvidia_smi_fan_speed_percentage` - Fan speed %
+- `nvidia_smi_clocks_current_graphics_hz` - Graphics clock
+- `nvidia_smi_clocks_current_memory_hz` - Memory clock
 
 ## Labels
 
@@ -104,25 +153,49 @@ Query in Grafana:
 
 ## Grafana Queries
 
+### DCGM Exporter Queries
+
 ```promql
 # GPU utilization by node
-nvidia_gpu_utilization{cluster="training"}
+DCGM_FI_DEV_GPU_UTIL{cluster="training"}
 
 # Memory usage across datacenter
-sum by (instance) (nvidia_gpu_memory_used_bytes{datacenter="us-west"})
+sum by (instance) (DCGM_FI_DEV_FB_USED{datacenter="us-west"})
 
 # Temperature by GPU
-nvidia_gpu_temperature_celsius{uuid=~"GPU-.*"}
+DCGM_FI_DEV_GPU_TEMP{gpu=~".*"}
 ```
 
-## Grafana Dashboard
+### nvidia_gpu_exporter Queries
 
-Import the dashboard from `dashboards/gpu-metrics.json`:
+```promql
+# GPU utilization by node
+nvidia_smi_gpu_utilization_percentage{cluster="training"}
+
+# Memory usage across datacenter
+sum by (instance) (nvidia_smi_memory_used_bytes{datacenter="us-west"})
+
+# Temperature by GPU
+nvidia_smi_temperature_celsius{uuid=~"GPU-.*"}
+```
+
+## Grafana Dashboards
+
+Two dashboards are provided based on exporter type:
+
+| Dashboard | File | Use When |
+|-----------|------|----------|
+| DCGM Metrics | `dashboards/gpu-metrics-dcgm.json` | Using dcgm-exporter (container/native) |
+| nvidia-smi Metrics | `dashboards/gpu-metrics-nvidia-smi.json` | Using nvidia_gpu_exporter |
+
+### Import Dashboard
 
 1. In Grafana, go to **Dashboards > Import**
-2. Upload `dashboards/gpu-metrics.json` or paste its contents
+2. Upload the appropriate JSON file from `dashboards/`
 3. Select your Prometheus and Loki data sources
 4. Click **Import**
+
+The playbook output indicates which dashboard to use for each host.
 
 ### Dashboard Features
 

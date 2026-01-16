@@ -1,5 +1,6 @@
 ---
-# Install and configure nvidia_gpu_exporter
+# nvidia_gpu_exporter - Binary installation for container hosts without Docker
+# Uses nvidia-smi to collect GPU metrics
 
 - name: Check if systemd is available
   ansible.builtin.stat:
@@ -94,7 +95,7 @@
   become: true
 
 # ============================================================================
-# Systemd-based service management (for VMs and bare metal)
+# Systemd-based service management
 # ============================================================================
 
 - name: Deploy systemd service file
@@ -118,80 +119,41 @@
   when: use_systemd
 
 # ============================================================================
-# Container-based service management (for Docker/Podman environments)
+# Non-systemd service management (nohup)
 # ============================================================================
 
 - name: Create service scripts directory
   ansible.builtin.file:
-    path: /opt/services
+    path: "{{ gpu_exporter_service_dir }}"
     state: directory
     mode: '0755'
   become: true
   when: not use_systemd
 
-- name: Deploy container service script
-  ansible.builtin.template:
-    src: nvidia_gpu_exporter_container.sh.j2
-    dest: /opt/services/nvidia_gpu_exporter.sh
-    owner: root
-    group: root
-    mode: '0755'
-  become: true
-  when: not use_systemd
-  notify: Restart nvidia_gpu_exporter container
-
-- name: Check if nvidia_gpu_exporter is responding (container mode)
+- name: Check if nvidia_gpu_exporter is responding (non-systemd)
   ansible.builtin.uri:
-    url: "http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics"
+    url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
     status_code: 200
   register: exporter_check
   failed_when: false
   when: not use_systemd
 
-- name: Start nvidia_gpu_exporter (container mode)
+- name: Start nvidia_gpu_exporter (non-systemd)
   ansible.builtin.shell: |
     pkill -x nvidia_gpu_exporter 2>/dev/null || true
     sleep 1
     nohup {{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
-      --web.listen-address="{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}" \
+      --web.listen-address="{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}" \
       > /var/log/nvidia_gpu_exporter.log 2>&1 &
     sleep 2
   become: true
   when: not use_systemd and (exporter_check.status | default(-1)) != 200
 
-- name: Restart nvidia_gpu_exporter if binary changed (container mode)
-  ansible.builtin.shell: |
-    pkill -x nvidia_gpu_exporter 2>/dev/null || true
-    sleep 2
-    nohup {{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
-      --web.listen-address="{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}" \
-      > /var/log/nvidia_gpu_exporter.log 2>&1 &
-    sleep 2
-  become: true
-  when: not use_systemd and (exporter_check.status | default(-1)) == 200 and (binary_installed.changed | default(false))
-
-# ============================================================================
-# Verification (both modes)
-# ============================================================================
-
-- name: Wait for exporter to be ready
-  ansible.builtin.uri:
-    url: "http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics"
-    status_code: 200
-  register: exporter_health
-  until: exporter_health.status == 200
-  retries: 5
-  delay: 2
-
-- name: Verify GPU metrics are being exported
-  ansible.builtin.uri:
-    url: "http://{{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}/metrics"
-    return_content: true
-  register: metrics_response
-  failed_when: "'nvidia_gpu' not in metrics_response.content"
-
-- name: Display exporter status
+- name: Display nvidia_gpu_exporter status
   ansible.builtin.debug:
     msg: |
-      nvidia_gpu_exporter is running on {{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}
-      Service mode: {{ 'systemd' if use_systemd else 'container (nohup)' }}
+      nvidia_gpu_exporter deployed:
+        Binary: {{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter
+        Version: {{ nvidia_gpu_exporter_version }}
+        Endpoint: http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics
+        Service mode: {{ 'systemd' if use_systemd else 'nohup' }}

@@ -635,8 +635,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_GPU_UTIL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_GPU_UTIL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -704,8 +704,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_GPU_UTIL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_GPU_UTIL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -805,8 +805,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_FB_USED * 1048576{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}} Used",
+          "expr": "label_replace(DCGM_FI_DEV_FB_USED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * 1048576, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -874,8 +874,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "(100 * DCGM_FI_DEV_FB_USED * 1048576{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / DCGM_FI_DEV_FB_TOTAL * 1048576{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}) * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_FB_USED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / DCGM_FI_DEV_FB_TOTAL{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * 100, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -983,8 +983,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -1052,8 +1052,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -1153,8 +1153,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_POWER_USAGE{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_POWER_USAGE{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -1344,8 +1344,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_FAN_SPEED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_FAN_SPEED{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -1445,8 +1445,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_SM_CLOCK * 1000000{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_SM_CLOCK{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * 1000000, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],
@@ -1533,8 +1533,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "DCGM_FI_DEV_MEM_CLOCK * 1000000{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * on(UUID) group_left(name, gpu_id) label_replace(DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}, \"gpu_id\", \"$1\", \"UUID\", \"^([a-f0-9]{8}).*\")",
-          "legendFormat": "{{instance}} - {{gpu_id}}: {{name}}",
+          "expr": "label_replace(DCGM_FI_DEV_MEM_CLOCK{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} * 1000000, \"gpu_id\", \"$1\", \"UUID\", \"([a-f0-9]{8}).*\")",
+          "legendFormat": "{{instance}} - GPU {{gpu}}: {{modelName}}",
           "refId": "A"
         }
       ],

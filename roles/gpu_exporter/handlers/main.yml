@@ -1,0 +1,20 @@
+---
+# GPU Exporter handlers
+
+# DCGM container mode
+- name: Restart gpu exporter container
+  ansible.builtin.shell: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh restart"
+  become: true
+
+# DCGM native mode
+- name: Restart gpu exporter native
+  ansible.builtin.shell: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh restart"
+  become: true
+
+# nvidia_gpu_exporter systemd mode
+- name: Restart nvidia_gpu_exporter
+  ansible.builtin.systemd:
+    name: nvidia_gpu_exporter
+    state: restarted
+    daemon_reload: true
+  become: true

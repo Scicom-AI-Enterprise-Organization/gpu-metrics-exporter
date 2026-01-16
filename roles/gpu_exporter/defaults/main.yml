@@ -1,0 +1,62 @@
+---
+# GPU Exporter defaults
+# Supports three modes: container (dcgm), native (dcgm), nvidia_smi
+
+# =============================================================================
+# Common settings
+# =============================================================================
+
+# Port to expose metrics on
+gpu_exporter_port: 9400
+
+# Address to bind to (localhost for security - Alloy scrapes locally)
+gpu_exporter_bind_address: "127.0.0.1"
+
+# Service scripts directory
+gpu_exporter_service_dir: "/opt/services"
+
+# =============================================================================
+# DCGM Exporter settings (container and native modes)
+# =============================================================================
+
+# Container image for DCGM exporter
+dcgm_exporter_image: "nvcr.io/nvidia/k8s/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04"
+
+# Container name
+dcgm_exporter_container_name: "dcgm-exporter"
+
+# dcgm-exporter binary version (for native installation)
+# Check: https://github.com/NVIDIA/dcgm-exporter/releases
+dcgm_exporter_version: "3.3.9-3.6.1"
+
+# Installation directory for native binary
+dcgm_exporter_install_dir: "/usr/local/bin"
+
+# User/group for running dcgm-exporter natively
+dcgm_exporter_user: "dcgm_exporter"
+dcgm_exporter_group: "dcgm_exporter"
+
+# Log file for dcgm-exporter
+dcgm_exporter_log_file: "/var/log/dcgm_exporter.log"
+
+# =============================================================================
+# nvidia_gpu_exporter settings (nvidia_smi mode)
+# =============================================================================
+
+# Version of nvidia_gpu_exporter to install
+# Releases: https://github.com/utkuozdemir/nvidia_gpu_exporter/releases
+nvidia_gpu_exporter_version: "1.4.1"
+
+# Architecture (x86_64, arm64)
+nvidia_gpu_exporter_arch: "x86_64"
+
+# Installation directory
+nvidia_gpu_exporter_install_dir: "/usr/local/bin"
+
+# User and group to run the exporter as
+nvidia_gpu_exporter_user: "nvidia_exporter"
+nvidia_gpu_exporter_group: "nvidia_exporter"
+
+# Download URL template
+nvidia_gpu_exporter_download_url: >-
+  https://github.com/utkuozdemir/nvidia_gpu_exporter/releases/download/v{{ nvidia_gpu_exporter_version }}/nvidia_gpu_exporter_{{ nvidia_gpu_exporter_version }}_linux_{{ nvidia_gpu_exporter_arch }}.tar.gz

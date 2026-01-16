@@ -10,7 +10,7 @@ User={{ nvidia_gpu_exporter_user }}
 Group={{ nvidia_gpu_exporter_group }}
 
 ExecStart={{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
-    --web.listen-address={{ nvidia_gpu_exporter_bind_address }}:{{ nvidia_gpu_exporter_port }}
+    --web.listen-address={{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}
 
 # Restart on failure
 Restart=on-failure

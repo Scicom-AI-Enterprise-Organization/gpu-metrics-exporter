@@ -1,0 +1,313 @@
+---
+# DCGM Exporter - Native installation (bare metal without Docker)
+# Installs DCGM library and dcgm-exporter binary directly on the host
+
+- name: Detect OS distribution
+  ansible.builtin.setup:
+    filter: ansible_distribution*
+  when: ansible_distribution is not defined
+
+- name: Check if DCGM is already installed
+  ansible.builtin.command: which dcgmi
+  register: dcgm_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# =============================================================================
+# Install DCGM Library (required for dcgm-exporter)
+# =============================================================================
+
+- name: Add NVIDIA CUDA repository key (Debian/Ubuntu)
+  ansible.builtin.apt_key:
+    url: https://developer.download.nvidia.com/compute/cuda/repos/{{ ansible_distribution | lower }}{{ ansible_distribution_version | replace('.', '') }}/x86_64/3bf863cc.pub
+    state: present
+  become: true
+  when:
+    - dcgm_installed.rc != 0
+    - ansible_os_family == 'Debian'
+
+- name: Add NVIDIA CUDA repository (Debian/Ubuntu)
+  ansible.builtin.apt_repository:
+    repo: "deb https://developer.download.nvidia.com/compute/cuda/repos/{{ ansible_distribution | lower }}{{ ansible_distribution_version | replace('.', '') }}/x86_64/ /"
+    state: present
+    filename: cuda-nvidia
+  become: true
+  when:
+    - dcgm_installed.rc != 0
+    - ansible_os_family == 'Debian'
+
+- name: Install DCGM package (Debian/Ubuntu)
+  ansible.builtin.apt:
+    name: datacenter-gpu-manager
+    state: present
+    update_cache: true
+  become: true
+  when:
+    - dcgm_installed.rc != 0
+    - ansible_os_family == 'Debian'
+
+- name: Add NVIDIA CUDA repository (RHEL/CentOS)
+  ansible.builtin.yum_repository:
+    name: cuda-nvidia
+    description: NVIDIA CUDA Repository
+    baseurl: "https://developer.download.nvidia.com/compute/cuda/repos/rhel{{ ansible_distribution_major_version }}/x86_64/"
+    gpgkey: "https://developer.download.nvidia.com/compute/cuda/repos/rhel{{ ansible_distribution_major_version }}/x86_64/3bf863cc.pub"
+    gpgcheck: true
+    enabled: true
+  become: true
+  when:
+    - dcgm_installed.rc != 0
+    - ansible_os_family == 'RedHat'
+
+- name: Install DCGM package (RHEL/CentOS)
+  ansible.builtin.dnf:
+    name: datacenter-gpu-manager
+    state: present
+  become: true
+  when:
+    - dcgm_installed.rc != 0
+    - ansible_os_family == 'RedHat'
+
+# =============================================================================
+# Start DCGM Host Engine (nv-hostengine)
+# =============================================================================
+
+- name: Check if systemd is available
+  ansible.builtin.stat:
+    path: /run/systemd/system
+  register: systemd_check
+  check_mode: false
+
+- name: Set systemd availability fact
+  ansible.builtin.set_fact:
+    use_systemd: "{{ systemd_check.stat.exists | default(false) }}"
+
+- name: Start nv-hostengine service (systemd)
+  ansible.builtin.systemd:
+    name: nvidia-dcgm
+    enabled: true
+    state: started
+  become: true
+  when: use_systemd
+  ignore_errors: true
+
+- name: Start nv-hostengine manually (no systemd)
+  ansible.builtin.shell: |
+    pkill -x nv-hostengine 2>/dev/null || true
+    sleep 1
+    nv-hostengine -n 2>&1 &
+    sleep 2
+  become: true
+  when: not use_systemd
+  changed_when: true
+
+- name: Verify nv-hostengine is running
+  ansible.builtin.shell: dcgmi discovery -l
+  register: dcgm_discovery
+  changed_when: false
+  retries: 3
+  delay: 2
+  until: dcgm_discovery.rc == 0
+  become: true
+
+- name: Display discovered GPUs
+  ansible.builtin.debug:
+    msg: "{{ dcgm_discovery.stdout_lines }}"
+
+# =============================================================================
+# Install dcgm-exporter binary (build from source)
+# =============================================================================
+
+- name: Create dcgm_exporter group
+  ansible.builtin.group:
+    name: "{{ dcgm_exporter_group }}"
+    system: true
+    state: present
+  become: true
+
+- name: Create dcgm_exporter user
+  ansible.builtin.user:
+    name: "{{ dcgm_exporter_user }}"
+    group: "{{ dcgm_exporter_group }}"
+    groups: video
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+  become: true
+
+- name: Check if dcgm-exporter binary exists
+  ansible.builtin.stat:
+    path: "{{ dcgm_exporter_install_dir }}/dcgm-exporter"
+  register: exporter_binary
+
+# Install Go 1.22+ (needed to build dcgm-exporter)
+- name: Check current Go version
+  ansible.builtin.shell: go version 2>/dev/null | grep -oP 'go\K[0-9]+\.[0-9]+' || echo "0"
+  register: go_version
+  changed_when: false
+  failed_when: false
+  when: not exporter_binary.stat.exists
+
+- name: Set Go version facts
+  ansible.builtin.set_fact:
+    go_major_minor: "{{ go_version.stdout | default('0') }}"
+    go_needs_install: "{{ (go_version.stdout | default('0') | float) < 1.22 }}"
+  when: not exporter_binary.stat.exists
+
+- name: Install git (required for cloning)
+  ansible.builtin.shell: |
+    apt-get update -qq
+    apt-get install -y -qq git wget
+  become: true
+  when:
+    - not exporter_binary.stat.exists
+    - go_needs_install | default(true)
+
+- name: Download and install Go 1.22 (official release)
+  ansible.builtin.shell: |
+    cd /tmp
+    wget -q https://go.dev/dl/go1.22.10.linux-amd64.tar.gz
+    rm -rf /usr/local/go
+    tar -C /usr/local -xzf go1.22.10.linux-amd64.tar.gz
+    rm -f go1.22.10.linux-amd64.tar.gz
+    ln -sf /usr/local/go/bin/go /usr/local/bin/go
+    ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+  become: true
+  when:
+    - not exporter_binary.stat.exists
+    - go_needs_install | default(true)
+  register: go_install
+
+# Build dcgm-exporter from source
+- name: Create build directory
+  ansible.builtin.file:
+    path: /tmp/dcgm-exporter-build
+    state: directory
+    mode: '0755'
+  when: not exporter_binary.stat.exists
+  become: true
+
+- name: Clone dcgm-exporter repository
+  ansible.builtin.git:
+    repo: https://github.com/NVIDIA/dcgm-exporter.git
+    dest: /tmp/dcgm-exporter-build/dcgm-exporter
+    version: "{{ dcgm_exporter_version }}"
+    depth: 1
+  when: not exporter_binary.stat.exists
+  become: true
+  register: git_clone
+
+- name: Build dcgm-exporter binary
+  ansible.builtin.shell: |
+    cd /tmp/dcgm-exporter-build/dcgm-exporter
+    export PATH=/usr/local/go/bin:$PATH
+    export CGO_LDFLAGS_ALLOW='-Wl,--unresolved-symbols=ignore-in-object-files'
+    export CGO_LDFLAGS='-ldcgm'
+    /usr/local/go/bin/go build -o dcgm-exporter ./cmd/dcgm-exporter/
+  become: true
+  when: git_clone.changed or not exporter_binary.stat.exists
+  register: build_result
+
+- name: Install dcgm-exporter binary
+  ansible.builtin.copy:
+    src: /tmp/dcgm-exporter-build/dcgm-exporter/dcgm-exporter
+    dest: "{{ dcgm_exporter_install_dir }}/dcgm-exporter"
+    mode: '0755'
+    owner: root
+    group: root
+    remote_src: true
+  when: build_result.changed or not exporter_binary.stat.exists
+  become: true
+  notify: Restart gpu exporter native
+  register: binary_installed
+
+# Copy metrics config files before cleanup
+- name: Create dcgm-exporter config directory
+  ansible.builtin.file:
+    path: /etc/dcgm-exporter
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Check if default-counters.csv exists
+  ansible.builtin.stat:
+    path: /etc/dcgm-exporter/default-counters.csv
+  register: counters_file
+
+- name: Copy default-counters.csv from build directory
+  ansible.builtin.copy:
+    src: /tmp/dcgm-exporter-build/dcgm-exporter/etc/default-counters.csv
+    dest: /etc/dcgm-exporter/default-counters.csv
+    mode: '0644'
+    owner: root
+    group: root
+    remote_src: true
+  become: true
+  when:
+    - not counters_file.stat.exists
+    - build_result is defined and build_result.changed
+  notify: Restart gpu exporter native
+
+- name: Download default-counters.csv if missing (fallback)
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/NVIDIA/dcgm-exporter/{{ dcgm_exporter_version }}/etc/default-counters.csv"
+    dest: /etc/dcgm-exporter/default-counters.csv
+    mode: '0644'
+  become: true
+  when: not counters_file.stat.exists
+  notify: Restart gpu exporter native
+
+- name: Clean up build directory
+  ansible.builtin.file:
+    path: /tmp/dcgm-exporter-build
+    state: absent
+  when: build_result is defined and build_result.changed
+  become: true
+
+# =============================================================================
+# Service Management (Native mode)
+# =============================================================================
+
+- name: Create service scripts directory
+  ansible.builtin.file:
+    path: "{{ gpu_exporter_service_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Deploy dcgm-exporter native service script
+  ansible.builtin.template:
+    src: dcgm_exporter_native.sh.j2
+    dest: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh"
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  notify: Restart gpu exporter native
+
+- name: Check if dcgm-exporter is responding
+  ansible.builtin.uri:
+    url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
+    status_code: 200
+  register: exporter_check
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Start dcgm-exporter (native mode)
+  ansible.builtin.shell: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh start"
+  become: true
+  register: dcgm_start
+  changed_when: "'Started' in dcgm_start.stdout"
+  failed_when: false
+  when: not ansible_check_mode and (exporter_check.status | default(-1)) != 200
+
+- name: Display dcgm-exporter status (native mode)
+  ansible.builtin.debug:
+    msg: |
+      dcgm-exporter deployed (native mode):
+        Binary: {{ dcgm_exporter_install_dir }}/dcgm-exporter
+        Version: {{ dcgm_exporter_version }}
+        Endpoint: http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics
+        Service script: {{ gpu_exporter_service_dir }}/gpu_exporter.sh
