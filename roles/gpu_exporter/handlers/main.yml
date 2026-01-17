@@ -11,10 +11,26 @@
   ansible.builtin.shell: "{{ gpu_exporter_service_dir }}/gpu_exporter.sh restart"
   become: true
 
-# nvidia_gpu_exporter systemd mode
-- name: Restart nvidia_gpu_exporter
+# nvidia_gpu_exporter handlers - both listen to "Restart nvidia_gpu_exporter"
+# and the correct one runs based on use_systemd fact
+
+- name: Restart nvidia_gpu_exporter (systemd)
+  listen: Restart nvidia_gpu_exporter
   ansible.builtin.systemd:
     name: nvidia_gpu_exporter
     state: restarted
     daemon_reload: true
   become: true
+  when: use_systemd | default(false)
+
+- name: Restart nvidia_gpu_exporter (nohup)
+  listen: Restart nvidia_gpu_exporter
+  ansible.builtin.shell: |
+    pkill -x nvidia_gpu_exporter 2>/dev/null || true
+    sleep 1
+    nohup {{ nvidia_gpu_exporter_install_dir }}/nvidia_gpu_exporter \
+      --web.listen-address="{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}" \
+      > /var/log/nvidia_gpu_exporter.log 2>&1 &
+    sleep 2
+  become: true
+  when: not (use_systemd | default(false))
