@@ -1,12 +1,75 @@
 ---
 # GPU Exporter - Main task file
 # Decision tree:
-#   1. Docker available → dcgm-exporter (container)
-#   2. No Docker + bare metal (systemd-detect-virt = none) → dcgm-exporter (native)
-#   3. No Docker + container host → nvidia_gpu_exporter (binary)
+#   1. Check virtualization type FIRST
+#   2. If container host → nvidia_gpu_exporter (cannot install Docker inside)
+#   3. If bare-metal/VM:
+#      a. Check if Docker is available
+#      b. If not → Install Docker + NVIDIA Container Toolkit
+#      c. Use dcgm-exporter (container mode)
 
 # =============================================================================
-# Detection: Docker availability
+# Detection: Host type (ALWAYS run first)
+# Uses multiple methods for reliable container vs bare-metal/VM detection
+# =============================================================================
+
+- name: Check for DMI/SMBIOS (only exists on bare-metal/VMs, not containers)
+  ansible.builtin.stat:
+    path: /sys/class/dmi/id
+  register: dmi_check
+  check_mode: false
+
+- name: Check for Docker container indicator
+  ansible.builtin.stat:
+    path: /.dockerenv
+  register: dockerenv_check
+  check_mode: false
+
+- name: Check for Podman container indicator
+  ansible.builtin.stat:
+    path: /run/.containerenv
+  register: containerenv_check
+  check_mode: false
+
+- name: Detect virtualization environment (fallback)
+  ansible.builtin.command: systemd-detect-virt
+  register: virt_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Set host type facts
+  ansible.builtin.set_fact:
+    # Container if: no DMI access OR container indicator files exist OR virt-check says container
+    is_container_host: >-
+      {{
+        (not dmi_check.stat.exists) or
+        dockerenv_check.stat.exists or
+        containerenv_check.stat.exists or
+        virt_check.stdout in ['docker', 'lxc', 'lxc-libvirt', 'podman', 'container', 'openvz']
+      }}
+    # Bare-metal/VM if: DMI exists AND no container indicators
+    is_bare_metal_or_vm: >-
+      {{
+        dmi_check.stat.exists and
+        not dockerenv_check.stat.exists and
+        not containerenv_check.stat.exists and
+        virt_check.stdout not in ['docker', 'lxc', 'lxc-libvirt', 'podman', 'container', 'openvz']
+      }}
+    virt_type: "{{ virt_check.stdout | default('unknown') }}"
+    has_dmi: "{{ dmi_check.stat.exists }}"
+
+- name: Display detected environment
+  ansible.builtin.debug:
+    msg: |
+      Environment Detection:
+        Has DMI/SMBIOS: {{ has_dmi }}
+        Virtualization type: {{ virt_type }}
+        Is container host: {{ is_container_host }}
+        Is bare-metal/VM: {{ is_bare_metal_or_vm }}
+
+# =============================================================================
+# Detection: Docker availability (only for bare-metal/VMs)
 # =============================================================================
 
 - name: Check if Docker is available
@@ -15,6 +78,7 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  when: is_bare_metal_or_vm
 
 - name: Check if Docker daemon is running
   ansible.builtin.command: docker info
@@ -22,43 +86,50 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  when: docker_check.rc == 0
+  when: is_bare_metal_or_vm and docker_check.rc | default(1) == 0
+
+- name: Set Docker availability fact
+  ansible.builtin.set_fact:
+    docker_available: "{{ docker_check.rc | default(1) == 0 and docker_running.rc | default(1) == 0 }}"
+  when: is_bare_metal_or_vm
 
 # =============================================================================
-# Detection: Virtualization type (only if no Docker)
+# Install Docker if missing on bare-metal/VM
 # =============================================================================
 
-- name: Detect virtualization type
-  ansible.builtin.command: systemd-detect-virt
-  register: virt_check
-  changed_when: false
-  failed_when: false
-  check_mode: false
-  when: docker_check.rc != 0 or docker_running.rc | default(1) != 0
+- name: Install Docker and NVIDIA Container Toolkit
+  ansible.builtin.include_tasks: install_docker.yml
+  when:
+    - is_bare_metal_or_vm
+    - install_docker_if_missing | default(true)
+    - not docker_available | default(false)
+
+- name: Fail if Docker required but not available
+  ansible.builtin.fail:
+    msg: |
+      Docker is not installed on {{ inventory_hostname }} and install_docker_if_missing is set to false.
+      Either install Docker manually or set install_docker_if_missing: true in your configuration.
+  when:
+    - is_bare_metal_or_vm
+    - not install_docker_if_missing | default(true)
+    - not docker_available | default(false)
 
 # =============================================================================
-# Set exporter mode based on detection results
+# Set exporter mode based on host type
 # =============================================================================
 
 - name: Set exporter mode fact
   ansible.builtin.set_fact:
-    exporter_mode: >-
-      {%- if docker_check.rc == 0 and docker_running.rc | default(1) == 0 -%}
-      container
-      {%- elif virt_check.stdout | default('none') == 'none' -%}
-      native
-      {%- else -%}
-      nvidia_smi
-      {%- endif -%}
+    exporter_mode: "{{ 'container' if is_bare_metal_or_vm else 'nvidia_smi' }}"
 
 - name: Display exporter mode selection
   ansible.builtin.debug:
     msg: |
       GPU Exporter Selection:
-        Docker available: {{ 'yes' if docker_check.rc == 0 and docker_running.rc | default(1) == 0 else 'no' }}
-        Virtualization type: {{ virt_check.stdout | default('N/A (Docker available)') }}
+        Host type: {{ 'Bare-metal/VM' if is_bare_metal_or_vm else 'Container' }}
+        Docker available: {{ docker_available | default('N/A') }}
         Selected mode: {{ exporter_mode }}
-        Exporter: {{ 'dcgm-exporter (container)' if exporter_mode == 'container' else ('dcgm-exporter (native)' if exporter_mode == 'native' else 'nvidia_gpu_exporter') }}
+        Exporter: {{ 'dcgm-exporter (container)' if exporter_mode == 'container' else 'nvidia_gpu_exporter' }}
 
 # =============================================================================
 # Set common exporter endpoint variables
@@ -76,10 +147,6 @@
 - name: Include container-based DCGM exporter tasks
   ansible.builtin.include_tasks: dcgm_container.yml
   when: exporter_mode == 'container'
-
-- name: Include native DCGM exporter tasks
-  ansible.builtin.include_tasks: dcgm_native.yml
-  when: exporter_mode == 'native'
 
 - name: Include nvidia_gpu_exporter tasks
   ansible.builtin.include_tasks: nvidia_smi.yml

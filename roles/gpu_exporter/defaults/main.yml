@@ -1,10 +1,14 @@
 ---
 # GPU Exporter defaults
-# Supports three modes: container (dcgm), native (dcgm), nvidia_smi
+# Supports two modes: container (dcgm) for bare-metal/VMs, nvidia_smi for container hosts
 
 # =============================================================================
 # Common settings
 # =============================================================================
+
+# Automatically install Docker and NVIDIA Container Toolkit if missing
+# Set to false to fail if Docker is not present on bare-metal/VM hosts
+install_docker_if_missing: true
 
 # Port to expose metrics on
 gpu_exporter_port: 9400

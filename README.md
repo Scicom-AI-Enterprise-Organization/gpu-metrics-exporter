@@ -19,34 +19,66 @@ GPU Node                           Central Collector
 
 ## Exporter Selection
 
-The playbook automatically selects the best GPU exporter based on the environment:
+The playbook automatically detects the host environment and selects the appropriate GPU exporter:
 
 ```
-┌─────────────────────────────┐
-│   Is Docker installed?      │
-└─────────────┬───────────────┘
-              │
-       ┌──────┴──────┐
-       │ YES         │ NO
-       ▼             ▼
-┌──────────────┐  ┌─────────────────────────┐
-│ dcgm-exporter│  │ systemd-detect-virt     │
-│ (container)  │  │ = "none"?               │
-└──────────────┘  └───────────┬─────────────┘
-                        ┌─────┴─────┐
-                        │ YES       │ NO
-                        ▼           ▼
-                 ┌──────────────┐  ┌──────────────────┐
-                 │ dcgm-exporter│  │ nvidia_gpu_exporter│
-                 │ (native)     │  │ (binary)           │
-                 └──────────────┘  └──────────────────┘
+                    ┌─────────────────────┐
+                    │ Detect Virt Type    │
+                    │ (systemd-detect-virt)│
+                    └─────────┬───────────┘
+                              │
+              ┌───────────────┴───────────────┐
+              ▼                               ▼
+    ┌─────────────────┐             ┌─────────────────┐
+    │ Container Host  │             │ Bare-Metal/VM   │
+    │ (docker, lxc,   │             │ (none, kvm,     │
+    │  podman, etc.)  │             │  vmware, etc.)  │
+    └────────┬────────┘             └────────┬────────┘
+             │                               │
+             ▼                               ▼
+    ┌─────────────────┐             ┌─────────────────┐
+    │ nvidia_gpu_     │             │ Docker installed│
+    │ exporter        │             │ and running?    │
+    │ (can't install  │             └────────┬────────┘
+    │  Docker inside) │                      │
+    └─────────────────┘          ┌───────────┴───────────┐
+                                 ▼                       ▼
+                        ┌──────────────┐        ┌──────────────┐
+                        │ Yes          │        │ No           │
+                        └──────┬───────┘        └──────┬───────┘
+                               │                       │
+                               │               ┌───────▼───────┐
+                               │               │ Auto-Install  │
+                               │               │ Docker +      │
+                               │               │ NVIDIA CTK    │
+                               │               └───────┬───────┘
+                               │                       │
+                               └───────────┬───────────┘
+                                           ▼
+                                  ┌─────────────────┐
+                                  │ dcgm-exporter   │
+                                  │ (container)     │
+                                  └─────────────────┘
 ```
 
 | Mode | Condition | Exporter | Best For |
 |------|-----------|----------|----------|
-| `container` | Docker available | dcgm-exporter (Docker) | Most environments |
-| `native` | No Docker + bare metal | dcgm-exporter (native) | Air-gapped systems |
-| `nvidia_smi` | No Docker + container host | nvidia_gpu_exporter | LXC/Docker hosts |
+| `container` | Bare-metal/VM (Docker auto-installed if missing) | dcgm-exporter (Docker) | Most environments |
+| `nvidia_smi` | Container host (LXC, Docker, Podman) | nvidia_gpu_exporter | Nested container hosts |
+
+### Auto-Installation of Docker
+
+On bare-metal servers and VMs, the playbook will **automatically install Docker CE and NVIDIA Container Toolkit** if not present. This ensures dcgm-exporter can run in container mode for optimal GPU metrics collection.
+
+Supported operating systems for auto-installation:
+- **Debian/Ubuntu** - Uses apt with official Docker and NVIDIA repositories
+- **RHEL/CentOS** - Uses dnf with official Docker and NVIDIA repositories
+
+To disable auto-installation (playbook will fail if Docker is not present):
+```yaml
+# In group_vars or host_vars
+install_docker_if_missing: false
+```
 
 ## Quick Start
 
@@ -93,17 +125,79 @@ ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --check
 ansible-playbook -i inventory/hosts.yml playbooks/gpu_metrics.yml --limit training_cluster
 ```
 
+### 4. Deploy with ansible-pull (Alternative)
+
+For self-provisioning nodes or environments without central Ansible control, use `ansible-pull`:
+
+**One-liner install:**
+```bash
+curl -sSL https://raw.githubusercontent.com/YOUR_ORG/gpu-metrics-exporter/main/scripts/install-ansible-pull.sh | \
+  bash -s -- \
+    --repo https://github.com/YOUR_ORG/gpu-metrics-exporter.git \
+    --datacenter us-west \
+    --cluster training \
+    --remote-write https://mimir.example.com/api/v1/push \
+    --username gpu-writer \
+    --password your-secret
+```
+
+**Manual ansible-pull:**
+```bash
+# Install ansible first
+apt-get install -y ansible git
+
+# Run ansible-pull
+ansible-pull -U https://github.com/YOUR_ORG/gpu-metrics-exporter.git \
+  -i localhost, \
+  playbooks/gpu_metrics_local.yml \
+  -e "datacenter=us-west" \
+  -e "cluster_name=training" \
+  -e "alloy_remote_write_url=https://mimir.example.com/api/v1/push" \
+  -e "alloy_username=gpu-writer" \
+  -e "alloy_password=secret"
+```
+
+**Using environment variables:**
+```bash
+export GPU_METRICS_DATACENTER=us-west
+export GPU_METRICS_CLUSTER=training
+export ALLOY_REMOTE_WRITE_URL=https://mimir.example.com/api/v1/push
+export ALLOY_USERNAME=gpu-writer
+export ALLOY_PASSWORD=secret
+
+ansible-pull -U https://github.com/YOUR_ORG/gpu-metrics-exporter.git \
+  -i localhost, \
+  playbooks/gpu_metrics_local.yml
+```
+
+**Auto-updates with systemd timer:**
+
+The install script creates a systemd timer that runs ansible-pull every 6 hours:
+```bash
+# Check timer status
+systemctl status gpu-metrics-pull.timer
+
+# View next scheduled run
+systemctl list-timers gpu-metrics-pull.timer
+
+# Manual trigger
+systemctl start gpu-metrics-pull.service
+
+# View logs
+journalctl -u gpu-metrics-pull.service
+```
+
 ## Roles
 
 | Role | Description |
 |------|-------------|
 | `nvidia_driver_check` | Verifies nvidia-smi is available and GPUs are detected |
-| `gpu_exporter` | Auto-selects and installs the appropriate GPU exporter |
+| `gpu_exporter` | Auto-installs Docker + NVIDIA Container Toolkit if needed, deploys GPU exporter |
 | `alloy_agent` | Installs Grafana Alloy for remote write and log collection |
 
 ## Metrics Collected
 
-### DCGM Exporter (container/native modes)
+### DCGM Exporter (container mode)
 
 DCGM provides detailed datacenter-grade metrics:
 - `DCGM_FI_DEV_GPU_UTIL` - GPU utilization %
@@ -185,8 +279,8 @@ Two dashboards are provided based on exporter type:
 
 | Dashboard | File | Use When |
 |-----------|------|----------|
-| DCGM Metrics | `dashboards/gpu-metrics-dcgm.json` | Using dcgm-exporter (container/native) |
-| nvidia-smi Metrics | `dashboards/gpu-metrics-nvidia-smi.json` | Using nvidia_gpu_exporter |
+| DCGM Metrics | `dashboards/gpu-metrics-dcgm.json` | Using dcgm-exporter (bare-metal/VM) |
+| nvidia-smi Metrics | `dashboards/gpu-metrics-nvidia-smi.json` | Using nvidia_gpu_exporter (container hosts) |
 
 ### Import Dashboard
 
@@ -280,6 +374,7 @@ docker compose down -v
 
 - Ansible 2.9+
 - Target nodes: Linux with NVIDIA drivers installed
-- Network: Outbound access to Alloy/Loki endpoints
+- Supported OS: Ubuntu/Debian or RHEL/CentOS (for Docker auto-installation)
+- Network: Outbound access to Alloy/Loki endpoints and Docker/NVIDIA repositories
 - Grafana 10.0+ for dashboard
-- Docker & Docker Compose (for local testing)
+- Docker & Docker Compose (for local testing only - auto-installed on target nodes)

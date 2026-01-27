@@ -1,0 +1,62 @@
+---
+# GPU Metrics Stack - Local playbook for ansible-pull
+# Usage:
+#   ansible-pull -U <repo-url> -i localhost, playbooks/gpu_metrics_local.yml \
+#     -e "datacenter=mydc" -e "cluster_name=mycluster" \
+#     -e "alloy_remote_write_url=https://..." -e "alloy_username=..." -e "alloy_password=..."
+
+- name: Deploy GPU metrics collection stack (local)
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    # Override these via -e or create /etc/gpu-metrics/config.yml
+    datacenter: "{{ lookup('env', 'GPU_METRICS_DATACENTER') | default('default', true) }}"
+    cluster_name: "{{ lookup('env', 'GPU_METRICS_CLUSTER') | default('default', true) }}"
+    alloy_remote_write_url: "{{ lookup('env', 'ALLOY_REMOTE_WRITE_URL') | default('http://localhost:9009/api/v1/push', true) }}"
+    loki_remote_write_url: "{{ lookup('env', 'LOKI_REMOTE_WRITE_URL') | default('http://localhost:3100/loki/api/v1/push', true) }}"
+    alloy_username: "{{ lookup('env', 'ALLOY_USERNAME') | default('', true) }}"
+    alloy_password: "{{ lookup('env', 'ALLOY_PASSWORD') | default('', true) }}"
+    enable_xid_log_collection: true
+
+  pre_tasks:
+    - name: Display deployment information
+      ansible.builtin.debug:
+        msg: |
+          Deploying GPU metrics stack locally
+          Datacenter: {{ datacenter }}
+          Cluster: {{ cluster_name }}
+          Remote Write: {{ alloy_remote_write_url }}
+
+    - name: Load local config file if exists
+      ansible.builtin.include_vars:
+        file: /etc/gpu-metrics/config.yml
+      failed_when: false
+
+  roles:
+    - nvidia_driver_check
+    - gpu_exporter
+    - alloy_agent
+
+  post_tasks:
+    - name: Verify metrics endpoint
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ gpu_exporter_port | default(9400) }}/metrics"
+        return_content: true
+        status_code: 200
+      register: metrics_check
+      failed_when: false
+
+    - name: Display completion message
+      ansible.builtin.debug:
+        msg: |
+          ==========================================
+          GPU Metrics Stack Deployed Successfully!
+          ==========================================
+          Host: {{ ansible_hostname }}
+          Datacenter: {{ datacenter }}
+          Cluster: {{ cluster_name }}
+          Metrics Endpoint: http://127.0.0.1:{{ gpu_exporter_port | default(9400) }}/metrics
+          Remote Write: {{ alloy_remote_write_url }}
+          ==========================================
