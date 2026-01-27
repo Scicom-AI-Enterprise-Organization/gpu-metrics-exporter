@@ -1,0 +1,39 @@
+---
+# Node Exporter defaults
+
+# Version of node_exporter to install
+# Releases: https://github.com/prometheus/node_exporter/releases
+node_exporter_version: "1.8.2"
+
+# Port to expose metrics on
+node_exporter_port: 9100
+
+# Address to bind to (localhost for security - Alloy scrapes locally)
+node_exporter_bind_address: "127.0.0.1"
+
+# Installation directory
+node_exporter_install_dir: "/usr/local/bin"
+
+# User and group to run node_exporter as
+node_exporter_user: "node_exporter"
+node_exporter_group: "node_exporter"
+
+# Architecture mapping
+node_exporter_arch_map:
+  x86_64: "amd64"
+  aarch64: "arm64"
+  armv7l: "armv7"
+
+# Collectors to enable (empty = defaults)
+# See: https://github.com/prometheus/node_exporter#collectors
+node_exporter_enabled_collectors: []
+
+# Collectors to disable
+node_exporter_disabled_collectors: []
+
+# Additional command line arguments
+node_exporter_extra_args: ""
+
+# Download URL template
+node_exporter_download_url: >-
+  https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch_map[ansible_architecture] | default('amd64') }}.tar.gz

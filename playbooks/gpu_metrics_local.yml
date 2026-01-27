@@ -37,6 +37,7 @@
   roles:
     - nvidia_driver_check
     - gpu_exporter
+    - node_exporter
     - alloy_agent
 
   post_tasks:

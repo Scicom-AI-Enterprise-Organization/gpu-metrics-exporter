@@ -50,7 +50,13 @@
         - exporter
         - gpu
 
-    # 3. Install Grafana Alloy agent
+    # 3. Install node_exporter for host metrics (CPU, RAM, disk, network)
+    - role: node_exporter
+      tags:
+        - exporter
+        - node
+
+    # 4. Install Grafana Alloy agent
     - role: alloy_agent
       tags:
         - alloy
@@ -93,7 +99,11 @@
           GPU Count: {{ gpu_info.count }}
           Exporter Mode: {{ exporter_mode }}
           Effective Exporter: {{ final_exporter_type }}
-          Endpoint: http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics
+
+          Metrics Endpoints:
+            - GPU:  http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics
+            - Node: http://{{ node_exporter_bind_address | default('127.0.0.1') }}:{{ node_exporter_port | default(9100) }}/metrics
+
           Alloy Config: /etc/alloy/config.alloy
           Remote Write: {{ alloy_remote_write_url }}
 

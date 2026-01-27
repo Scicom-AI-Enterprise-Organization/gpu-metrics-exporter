@@ -30,6 +30,12 @@ gpu_exporter_bind_address: "127.0.0.1"
 gpu_exporter_port: 9400
 gpu_scrape_interval: "15s"
 
+# Node exporter settings (CPU, RAM, disk, network)
+enable_node_exporter: true
+node_exporter_bind_address: "127.0.0.1"
+node_exporter_port: 9100
+node_scrape_interval: "15s"
+
 # Logging settings
 enable_xid_log_collection: true
 

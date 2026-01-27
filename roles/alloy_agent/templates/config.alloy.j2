@@ -14,6 +14,20 @@ prometheus.scrape "gpu_metrics" {
   job_name = "{{ 'nvidia_gpu_exporter' if exporter_mode == 'nvidia_smi' else 'dcgm_exporter' }}"
 }
 
+{% if enable_node_exporter | default(true) %}
+// =============================================================================
+// Node Metrics Collection (CPU, RAM, Disk, Network)
+// =============================================================================
+
+// Scrape node_exporter metrics
+prometheus.scrape "node_metrics" {
+  targets = [{"__address__" = "{{ node_exporter_bind_address | default('127.0.0.1') }}:{{ node_exporter_port | default(9100) }}"}]
+  forward_to = [prometheus.relabel.add_labels.receiver]
+  scrape_interval = "{{ node_scrape_interval | default('15s') }}"
+  job_name = "node_exporter"
+}
+{% endif %}
+
 // Add node-level labels for multi-node identification
 prometheus.relabel "add_labels" {
   forward_to = [prometheus.remote_write.alloy_collector.receiver]

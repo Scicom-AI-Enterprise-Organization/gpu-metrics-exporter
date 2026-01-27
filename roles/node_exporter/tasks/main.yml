@@ -1,0 +1,197 @@
+---
+# Node Exporter - Main task file
+# Installs Prometheus node_exporter for host metrics (CPU, RAM, disk, network)
+
+- name: Check if systemd is available
+  ansible.builtin.stat:
+    path: /run/systemd/system
+  register: systemd_check
+  check_mode: false
+
+- name: Set service manager fact
+  ansible.builtin.set_fact:
+    use_systemd: "{{ systemd_check.stat.exists | default(false) }}"
+
+- name: Create node_exporter group
+  ansible.builtin.group:
+    name: "{{ node_exporter_group }}"
+    system: true
+    state: present
+  become: true
+
+- name: Create node_exporter user
+  ansible.builtin.user:
+    name: "{{ node_exporter_user }}"
+    group: "{{ node_exporter_group }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+  become: true
+
+- name: Check if node_exporter is already installed
+  ansible.builtin.stat:
+    path: "{{ node_exporter_install_dir }}/node_exporter"
+  register: node_exporter_binary
+
+- name: Get installed node_exporter version
+  ansible.builtin.command: "{{ node_exporter_install_dir }}/node_exporter --version"
+  register: installed_node_exporter_version
+  changed_when: false
+  failed_when: false
+  when: node_exporter_binary.stat.exists
+
+- name: Set node_exporter arch
+  ansible.builtin.set_fact:
+    node_exporter_arch: "{{ node_exporter_arch_map[ansible_architecture] | default('amd64') }}"
+
+- name: Download node_exporter
+  ansible.builtin.get_url:
+    url: "{{ node_exporter_download_url }}"
+    dest: "/tmp/node_exporter-{{ node_exporter_version }}.tar.gz"
+    mode: '0644'
+  when: >
+    not node_exporter_binary.stat.exists or
+    (installed_node_exporter_version.stdout is defined and node_exporter_version not in installed_node_exporter_version.stdout)
+  register: node_exporter_download
+
+- name: Create temporary extraction directory
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: node_exporter
+  register: node_exporter_temp_dir
+  when: node_exporter_download.changed
+
+- name: Extract node_exporter
+  ansible.builtin.unarchive:
+    src: "/tmp/node_exporter-{{ node_exporter_version }}.tar.gz"
+    dest: "{{ node_exporter_temp_dir.path }}"
+    remote_src: true
+  when: node_exporter_download.changed
+  become: true
+
+- name: Install node_exporter binary
+  ansible.builtin.copy:
+    src: "{{ node_exporter_temp_dir.path }}/node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch }}/node_exporter"
+    dest: "{{ node_exporter_install_dir }}/node_exporter"
+    mode: '0755'
+    owner: root
+    group: root
+    remote_src: true
+  when: node_exporter_download.changed
+  become: true
+  notify: Restart node_exporter
+
+- name: Clean up temporary files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/tmp/node_exporter-{{ node_exporter_version }}.tar.gz"
+    - "{{ node_exporter_temp_dir.path | default('/tmp/nonexistent') }}"
+  when: node_exporter_download.changed and not ansible_check_mode
+  become: true
+
+# =============================================================================
+# Systemd service (for VMs and bare metal)
+# =============================================================================
+
+- name: Build node_exporter command line arguments
+  ansible.builtin.set_fact:
+    node_exporter_cmdline_args: >-
+      --web.listen-address={{ node_exporter_bind_address }}:{{ node_exporter_port }}
+      {% for collector in node_exporter_enabled_collectors %}
+      --collector.{{ collector }}
+      {% endfor %}
+      {% for collector in node_exporter_disabled_collectors %}
+      --no-collector.{{ collector }}
+      {% endfor %}
+      {{ node_exporter_extra_args }}
+
+- name: Deploy systemd service file
+  ansible.builtin.template:
+    src: node_exporter.service.j2
+    dest: /etc/systemd/system/node_exporter.service
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Restart node_exporter
+  when: use_systemd
+
+- name: Enable and start node_exporter service (systemd)
+  ansible.builtin.systemd:
+    name: node_exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
+  when: use_systemd
+
+# =============================================================================
+# Non-systemd service (for container environments)
+# =============================================================================
+
+- name: Create service scripts directory
+  ansible.builtin.file:
+    path: /opt/services
+    state: directory
+    mode: '0755'
+  become: true
+  when: not use_systemd
+
+- name: Check if node_exporter is responding (non-systemd)
+  ansible.builtin.uri:
+    url: "http://{{ node_exporter_bind_address }}:{{ node_exporter_port }}/metrics"
+    status_code: 200
+  register: node_exporter_check
+  failed_when: false
+  when: not use_systemd
+
+- name: Start node_exporter (non-systemd)
+  ansible.builtin.shell: |
+    pkill -x node_exporter 2>/dev/null || true
+    sleep 1
+    nohup {{ node_exporter_install_dir }}/node_exporter \
+      --web.listen-address={{ node_exporter_bind_address }}:{{ node_exporter_port }} \
+      {% for collector in node_exporter_enabled_collectors %}
+      --collector.{{ collector }} \
+      {% endfor %}
+      {% for collector in node_exporter_disabled_collectors %}
+      --no-collector.{{ collector }} \
+      {% endfor %}
+      {{ node_exporter_extra_args }} \
+      > /var/log/node_exporter.log 2>&1 &
+    sleep 2
+  become: true
+  when: not use_systemd and (node_exporter_check.status | default(-1)) != 200
+
+# =============================================================================
+# Verification
+# =============================================================================
+
+- name: Wait for node_exporter to be ready
+  ansible.builtin.wait_for:
+    host: "{{ node_exporter_bind_address }}"
+    port: "{{ node_exporter_port }}"
+    delay: 2
+    timeout: 30
+  when: not ansible_check_mode
+
+- name: Verify node_exporter metrics are accessible
+  ansible.builtin.uri:
+    url: "http://{{ node_exporter_bind_address }}:{{ node_exporter_port }}/metrics"
+    return_content: true
+    status_code: 200
+  register: node_metrics_check
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Display node_exporter status
+  ansible.builtin.debug:
+    msg: |
+      Node Exporter deployed successfully:
+        Version: {{ node_exporter_version }}
+        Endpoint: http://{{ node_exporter_bind_address }}:{{ node_exporter_port }}/metrics
+        Service mode: {{ 'systemd' if use_systemd else 'nohup' }}
+        Metrics available: {{ 'Yes' if node_metrics_check.status | default(-1) == 200 else 'No' }}
