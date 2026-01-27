@@ -40,6 +40,29 @@
   become: true
   notify: Restart gpu exporter container
 
+- name: Check if DCGM exporter container exists
+  ansible.builtin.shell: |
+    docker inspect {{ dcgm_exporter_container_name }} --format '{{ '{{' }}range $p, $conf := .NetworkSettings.Ports}}{{ '{{' }}$p}}->{{ '{{' }}(index $conf 0).HostIp}}:{{ '{{' }}(index $conf 0).HostPort}}{{ '{{' }}end}}' 2>/dev/null || echo "NOT_FOUND"
+  register: dcgm_container_inspect
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Set expected port binding
+  ansible.builtin.set_fact:
+    expected_binding: "9400/tcp->{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}"
+
+- name: Recreate DCGM container if port binding changed
+  ansible.builtin.shell: |
+    docker stop {{ dcgm_exporter_container_name }} 2>/dev/null || true
+    docker rm {{ dcgm_exporter_container_name }} 2>/dev/null || true
+  become: true
+  when:
+    - not ansible_check_mode
+    - dcgm_container_inspect.stdout != "NOT_FOUND"
+    - dcgm_container_inspect.stdout != expected_binding
+  register: dcgm_recreate
+
 - name: Check if DCGM exporter is responding
   ansible.builtin.uri:
     url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
@@ -53,7 +76,7 @@
   become: true
   register: dcgm_start
   changed_when: "'Started' in dcgm_start.stdout"
-  when: not ansible_check_mode and (dcgm_check.status | default(-1)) != 200
+  when: not ansible_check_mode and ((dcgm_check.status | default(-1)) != 200 or dcgm_recreate.changed | default(false))
 
 - name: Display DCGM exporter status (container mode)
   ansible.builtin.debug:

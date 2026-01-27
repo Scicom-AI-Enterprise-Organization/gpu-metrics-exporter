@@ -1,6 +1,34 @@
 ---
 # Grafana Alloy handlers
 
+- name: Fix alloy data permissions
+  ansible.builtin.file:
+    path: "{{ alloy_data_dir }}"
+    state: directory
+    owner: "{{ alloy_user }}"
+    group: "{{ alloy_group }}"
+    recurse: true
+  become: true
+  listen: Restart alloy
+
+- name: Clear corrupted WAL if empty
+  ansible.builtin.shell: |
+    # Check if WAL exists and has only empty files (indicating corruption)
+    WAL_DIR="{{ alloy_data_dir }}/prometheus.remote_write.alloy_collector/wal"
+    if [ -d "$WAL_DIR" ]; then
+      # Count non-empty files in WAL
+      NON_EMPTY=$(find "$WAL_DIR" -type f -size +0 | wc -l)
+      TOTAL=$(find "$WAL_DIR" -type f | wc -l)
+      # If there are files but all are empty, clear the WAL
+      if [ "$TOTAL" -gt 0 ] && [ "$NON_EMPTY" -eq 0 ]; then
+        echo "Clearing corrupted WAL (all files empty)"
+        rm -rf "$WAL_DIR"/*
+      fi
+    fi
+  become: true
+  changed_when: false
+  listen: Restart alloy
+
 - name: Restart alloy
   ansible.builtin.systemd:
     name: alloy

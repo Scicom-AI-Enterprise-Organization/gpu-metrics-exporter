@@ -41,6 +41,15 @@
     - "{{ alloy_data_dir }}"
   become: true
 
+- name: Ensure Alloy data directory has correct ownership (recursive)
+  ansible.builtin.file:
+    path: "{{ alloy_data_dir }}"
+    state: directory
+    owner: "{{ alloy_user }}"
+    group: "{{ alloy_group }}"
+    recurse: true
+  become: true
+
 - name: Check if Alloy is already installed
   ansible.builtin.stat:
     path: "{{ alloy_install_dir }}/alloy"
@@ -215,6 +224,48 @@
     timeout: 30
   ignore_errors: true
 
+- name: Verify GPU metrics endpoint is accessible
+  ansible.builtin.uri:
+    url: "http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics"
+    status_code: 200
+    return_content: false
+  register: gpu_metrics_check
+  failed_when: false
+  retries: 3
+  delay: 5
+  until: gpu_metrics_check.status == 200
+
+- name: Warn if GPU metrics endpoint not accessible
+  ansible.builtin.debug:
+    msg: |
+      WARNING: GPU metrics endpoint not accessible at http://{{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}/metrics
+      Alloy will not be able to scrape metrics. Please check the GPU exporter.
+  when: gpu_metrics_check.status | default(-1) != 200
+
+- name: Verify Alloy WAL is being written
+  ansible.builtin.shell: |
+    sleep 20
+    WAL_DIR="{{ alloy_data_dir }}/prometheus.remote_write.alloy_collector/wal"
+    if [ -d "$WAL_DIR" ]; then
+      # Check if any WAL file has content
+      NON_EMPTY=$(find "$WAL_DIR" -type f -size +0 2>/dev/null | wc -l)
+      if [ "$NON_EMPTY" -gt 0 ]; then
+        echo "OK: WAL has $NON_EMPTY files with data"
+        exit 0
+      else
+        echo "WARNING: WAL files are empty - metrics may not be collected"
+        exit 1
+      fi
+    else
+      echo "WARNING: WAL directory not found"
+      exit 1
+    fi
+  register: wal_check
+  changed_when: false
+  failed_when: false
+  become: true
+  when: gpu_metrics_check.status | default(-1) == 200
+
 - name: Display Alloy status
   ansible.builtin.debug:
     msg: |
@@ -222,3 +273,4 @@
       Service mode: {{ 'systemd' if use_systemd else 'container (nohup)' }}
       Scraping GPU metrics from {{ gpu_exporter_bind_address }}:{{ gpu_exporter_port }}.
       Remote writing to {{ alloy_remote_write_url }}.
+      WAL status: {{ wal_check.stdout | default('Not checked') }}
