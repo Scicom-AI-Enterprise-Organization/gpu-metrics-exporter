@@ -1,0 +1,31 @@
+# Ansible
+*.retry
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets (use ansible-vault for group_vars)
+*.vault
+.vault_pass
+secrets.yml
+
+# Local development
+AGENTS.md
+PLAN.md
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Logs
+*.log
