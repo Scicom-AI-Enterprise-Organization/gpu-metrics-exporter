@@ -9,10 +9,13 @@ GPU Node                           Central Collector
 ┌────────────────────────────┐     ┌──────────────────┐
 │ GPU Exporter :9400         │     │                  │
 │  (dcgm or nvidia-smi)      │     │   Alloy/Mimir    │
-│         ↓                  │     │   Loki           │
-│   Grafana Alloy Agent      │────▶│   Grafana        │
-│   - Scrapes metrics        │     │                  │
-│   - Captures XID logs      │     └──────────────────┘
+│ Node Exporter :9100        │     │   Loki           │
+│  (CPU, RAM, disk, network) │     │   Grafana        │
+│         ↓                  │     │                  │
+│   Grafana Alloy Agent      │────▶│                  │
+│   - Scrapes GPU metrics    │     └──────────────────┘
+│   - Scrapes host metrics   │
+│   - Captures XID logs      │
 │   - Remote writes          │
 └────────────────────────────┘
 ```
@@ -170,6 +173,21 @@ ansible-pull -U https://github.com/YOUR_ORG/gpu-metrics-exporter.git \
   playbooks/gpu_metrics_local.yml
 ```
 
+**Using with Ansible Vault:**
+
+If your repository contains vault-encrypted files:
+```bash
+curl -sSL https://raw.githubusercontent.com/YOUR_ORG/gpu-metrics-exporter/main/scripts/install-ansible-pull.sh | \
+  bash -s -- \
+    --repo https://github.com/YOUR_ORG/gpu-metrics-exporter.git \
+    --datacenter us-west \
+    --cluster training \
+    --remote-write https://mimir.example.com/api/v1/push \
+    --vault-password "your-vault-password"
+```
+
+The vault password is stored securely at `/etc/gpu-metrics/.vault_pass` with mode 600.
+
 **Auto-updates with systemd timer:**
 
 The install script creates a systemd timer that runs ansible-pull every 6 hours:
@@ -193,6 +211,7 @@ journalctl -u gpu-metrics-pull.service
 |------|-------------|
 | `nvidia_driver_check` | Verifies nvidia-smi is available and GPUs are detected |
 | `gpu_exporter` | Auto-installs Docker + NVIDIA Container Toolkit if needed, deploys GPU exporter |
+| `node_exporter` | Installs Prometheus node_exporter for host metrics (CPU, RAM, disk, network) |
 | `alloy_agent` | Installs Grafana Alloy for remote write and log collection |
 
 ## Metrics Collected
@@ -221,6 +240,19 @@ Uses nvidia-smi for metrics collection:
 - `nvidia_smi_fan_speed_percentage` - Fan speed %
 - `nvidia_smi_clocks_current_graphics_hz` - Graphics clock
 - `nvidia_smi_clocks_current_memory_hz` - Memory clock
+
+### Node Exporter (host metrics)
+
+Collects host-level metrics via Prometheus node_exporter:
+- `node_cpu_seconds_total` - CPU usage by mode (user, system, idle, etc.)
+- `node_memory_MemTotal_bytes` - Total memory
+- `node_memory_MemAvailable_bytes` - Available memory
+- `node_filesystem_size_bytes` - Filesystem total size
+- `node_filesystem_avail_bytes` - Filesystem available space
+- `node_network_receive_bytes_total` - Network bytes received
+- `node_network_transmit_bytes_total` - Network bytes transmitted
+- `node_disk_read_bytes_total` - Disk read bytes
+- `node_disk_written_bytes_total` - Disk written bytes
 
 ## Labels
 
@@ -273,31 +305,41 @@ sum by (instance) (nvidia_smi_memory_used_bytes{datacenter="us-west"})
 nvidia_smi_temperature_celsius{uuid=~"GPU-.*"}
 ```
 
-## Grafana Dashboards
+## Grafana Dashboard
 
-Two dashboards are provided based on exporter type:
+### Recommended: Combined Dashboard
+
+**Use `dashboards/gpu-metrics-combined.json`** - This is the recommended dashboard that works with both DCGM and nvidia-smi exporters simultaneously. It automatically displays metrics from whichever exporter is running on each node.
+
+```bash
+# Import in Grafana
+Dashboards > Import > Upload dashboards/gpu-metrics-combined.json
+```
+
+### Alternative: Exporter-Specific Dashboards
+
+If you prefer exporter-specific dashboards:
 
 | Dashboard | File | Use When |
 |-----------|------|----------|
-| DCGM Metrics | `dashboards/gpu-metrics-dcgm.json` | Using dcgm-exporter (bare-metal/VM) |
-| nvidia-smi Metrics | `dashboards/gpu-metrics-nvidia-smi.json` | Using nvidia_gpu_exporter (container hosts) |
+| DCGM Metrics | `dashboards/gpu-metrics-dcgm.json` | Using only dcgm-exporter |
+| nvidia-smi Metrics | `dashboards/gpu-metrics-nvidia-smi.json` | Using only nvidia_gpu_exporter |
 
 ### Import Dashboard
 
 1. In Grafana, go to **Dashboards > Import**
-2. Upload the appropriate JSON file from `dashboards/`
+2. Upload `dashboards/gpu-metrics-combined.json` (recommended)
 3. Select your Prometheus and Loki data sources
 4. Click **Import**
-
-The playbook output indicates which dashboard to use for each host.
 
 ### Dashboard Features
 
 | Section | Panels |
 |---------|--------|
 | **Overview** | Total GPUs, Total Nodes, Avg Utilization, Avg/Max Temperature, Total Power |
-| **Utilization** | Time series, Bar gauge per GPU |
-| **Memory** | Usage over time, Usage % bar gauge |
+| **Host Metrics** | Current CPU/Memory Utilization (bar gauges), CPU/Memory/Network/Disk over time |
+| **GPU Utilization** | Time series, Bar gauge per GPU |
+| **Memory** | GPU memory usage over time, Usage % bar gauge |
 | **Temperature** | Time series with thresholds, Current temp bar gauge |
 | **Power** | Per-GPU power, Stacked power by node |
 | **Fan Speed** | Fan speed % (consumer GPUs only) |
@@ -347,7 +389,7 @@ The GPU simulator creates:
 ### Accessing the Dashboard
 
 1. Go to http://localhost:3000
-2. Navigate to **Dashboards → GPU Monitoring → NVIDIA GPU Metrics**
+2. Import `dashboards/gpu-metrics-combined.json`
 3. Use the dropdown filters to explore by datacenter, cluster, or instance
 
 ### Viewing Logs
@@ -378,3 +420,42 @@ docker compose down -v
 - Network: Outbound access to Alloy/Loki endpoints and Docker/NVIDIA repositories
 - Grafana 10.0+ for dashboard
 - Docker & Docker Compose (for local testing only - auto-installed on target nodes)
+
+## Project Structure
+
+```
+gpu-metrics-exporter/
+├── dashboards/
+│   ├── gpu-metrics-combined.json    # Recommended: works with all exporters
+│   ├── gpu-metrics-dcgm.json        # DCGM-only dashboard
+│   └── gpu-metrics-nvidia-smi.json  # nvidia-smi-only dashboard
+├── docker/                          # Local testing stack (LGTM)
+├── group_vars/
+│   └── gpu_nodes.yml                # Credentials (encrypt with vault)
+├── inventory/
+│   └── hosts.yml                    # Target hosts inventory
+├── playbooks/
+│   ├── gpu_metrics.yml              # Main playbook (push mode)
+│   └── gpu_metrics_local.yml        # ansible-pull playbook
+├── roles/
+│   ├── alloy_agent/                 # Grafana Alloy configuration
+│   ├── gpu_exporter/                # GPU metrics exporter
+│   ├── node_exporter/               # Host metrics exporter
+│   └── nvidia_driver_check/         # NVIDIA driver verification
+└── scripts/
+    └── install-ansible-pull.sh      # One-liner installer for nodes
+```
+
+## Contributing
+
+Contributions are welcome! Please feel free to submit issues and pull requests.
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

@@ -542,82 +542,12 @@
       "type": "stat"
     },
     {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "blue",
-                "value": null
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 24,
-        "x": 0,
-        "y": 5
-      },
-      "id": 8,
-      "options": {
-        "displayMode": "gradient",
-        "minVizHeight": 10,
-        "minVizWidth": 0,
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showUnfilled": true,
-        "valueMode": "color"
-      },
-      "pluginVersion": "10.0.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count by (instance) (DCGM_FI_DEV_GPU_TEMP{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
-          "legendFormat": "{{instance}} (DCGM)",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count by (instance) (nvidia_smi_gpu_info{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"})",
-          "legendFormat": "{{instance}} (nvidia-smi)",
-          "refId": "B"
-        }
-      ],
-      "title": "GPUs per Node",
-      "type": "bargauge"
-    },
-    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 9
+        "y": 5
       },
       "id": 50,
       "panels": [],
@@ -659,17 +589,17 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 6,
+        "h": 8,
+        "w": 12,
         "x": 0,
-        "y": 10
+        "y": 6
       },
       "id": 51,
       "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
+        "displayMode": "lcd",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -677,7 +607,8 @@
           "fields": "",
           "values": false
         },
-        "textMode": "auto"
+        "showUnfilled": true,
+        "valueMode": "color"
       },
       "pluginVersion": "10.0.0",
       "targets": [
@@ -686,13 +617,13 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "avg by (instance) (100 - (avg by (instance, cpu) (rate(node_cpu_seconds_total{mode=\"idle\", datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}[5m])) * 100))",
-          "legendFormat": "{{instance}}",
+          "expr": "100 - (avg by (datacenter, instance) (rate(node_cpu_seconds_total{mode=\"idle\", datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}[5m])) * 100)",
+          "legendFormat": "{{datacenter}}/{{instance}}",
           "refId": "A"
         }
       ],
-      "title": "CPU Usage",
-      "type": "stat"
+      "title": "Current CPU Utilization",
+      "type": "bargauge"
     },
     {
       "datasource": {
@@ -729,17 +660,17 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 10
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
       },
       "id": 52,
       "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
+        "displayMode": "lcd",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -747,7 +678,8 @@
           "fields": "",
           "values": false
         },
-        "textMode": "auto"
+        "showUnfilled": true,
+        "valueMode": "color"
       },
       "pluginVersion": "10.0.0",
       "targets": [
@@ -757,142 +689,12 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "(1 - node_memory_MemAvailable_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"} / node_memory_MemTotal_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\"}) * 100",
-          "legendFormat": "{{instance}}",
+          "legendFormat": "{{datacenter}}/{{instance}}",
           "refId": "A"
         }
       ],
-      "title": "Memory Usage",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "Bps"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 10
-      },
-      "id": 53,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "10.0.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum by (instance) (rate(node_network_receive_bytes_total{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\", device!~\"lo|veth.*|docker.*|br.*\"}[5m]))",
-          "legendFormat": "{{instance}} RX",
-          "refId": "A"
-        }
-      ],
-      "title": "Network RX",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "max": 100,
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 70
-              },
-              {
-                "color": "red",
-                "value": 90
-              }
-            ]
-          },
-          "unit": "percent"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 10
-      },
-      "id": 54,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "10.0.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "100 - (node_filesystem_avail_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\", mountpoint=\"/\", fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{datacenter=~\"$datacenter\", cluster=~\"$cluster\", instance=~\"$instance\", mountpoint=\"/\", fstype!~\"tmpfs|overlay\"} * 100)",
-          "legendFormat": "{{instance}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Disk Usage (/)",
-      "type": "stat"
+      "title": "Current Memory Utilization",
+      "type": "bargauge"
     },
     {
       "datasource": {
